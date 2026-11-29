@@ -16,7 +16,7 @@ from .store import Run, Store
 from .documents.repository import DocumentRepository
 from .documents.settings import get_library_root
 
-
+from .documents.auto_register import register_arxiv_run
 
 class _ObservedRun(Run):
     def __init__(self, store, kind, callback, profile_hash='', existing=None):
@@ -180,57 +180,123 @@ class PapersWithYouApp:
                 self._handle_failure(job, exc)
                 raise
 
+    
     def download(self, run_id, positions, *, output_dir=None):
-        """Explicitly approve 1-based candidate positions in an existing run.
+        """Download approved papers and register valid PDFs."""
 
-        Approval is additive, as with the original CLI. Raises ValueError for
-        missing or invalid selections. A valid call may yield partial status.
-        """
-        if (isinstance(positions, (str, bytes))
-                or not isinstance(positions, Sequence)):
-            raise TypeError('positions must be a sequence of 1-based integers')
-        if not positions or any(type(n) is not int for n in positions):
-            raise ValueError('positions must contain 1-based integers')
+        if (
+            isinstance(positions, (str, bytes))
+            or not isinstance(positions, Sequence)
+        ):
+            raise TypeError(
+                'positions must be a sequence of 1-based integers'
+            )
+
+        if not positions or any(
+            type(n) is not int for n in positions
+        ):
+            raise ValueError(
+                'positions must contain 1-based integers'
+            )
+
         root = self._root(output_dir=output_dir)
+
         with _store(root) as db:
             self._require_run(db, run_id)
+
             jobs = db.jobs(run_id)
             allowed = {row['position'] for row in jobs}
+
             if any(n not in allowed for n in positions):
                 raise ValueError('Selection out of range')
-            p = Profile.load(root / 'runs' / run_id / 'profile.json')
+
+            p = Profile.load(
+                root / 'runs' / run_id / 'profile.json'
+            )
+
             job = None
+
             try:
-                job = _ObservedRun(db, 'download', self.on_event,
-                                   digest(asdict(p)), existing=run_id)
-                db.select(run_id, sorted(set(positions)))
+                job = _ObservedRun(
+                    db,
+                    'download',
+                    self.on_event,
+                    digest(asdict(p)),
+                    existing=run_id,
+                )
+
+                db.select(
+                    run_id,
+                    sorted(set(positions)),
+                )
+
                 client = Client(job.emit, p.contact)
+
                 with job.stage('collection'):
                     failures = collect(db, job, client, p)
-                return self._complete(root, job, failures)
+
+                result = self._complete(root, job, failures)
+
             except BaseException as exc:
                 self._handle_failure(job, exc)
                 raise
 
+        # The arXiv store lock has now been released.
+        result["library_registration"] = (
+            self._register_completed_run(root, run_id)
+        )
+
+        return result
+
+
+    
     def resume(self, run_id, *, output_dir=None):
-        """Resume previously selected papers without searching again."""
+        """Resume collection and register validated PDFs."""
+
         root = self._root(output_dir=output_dir)
+
         with _store(root) as db:
             self._require_run(db, run_id)
-            if not any(row['selected'] for row in db.jobs(run_id)):
-                raise ValueError('No approved papers in run')
-            p = Profile.load(root / 'runs' / run_id / 'profile.json')
+
+            if not any(
+                row['selected'] for row in db.jobs(run_id)
+            ):
+                raise ValueError(
+                    'No approved papers in run'
+                )
+
+            p = Profile.load(
+                root / 'runs' / run_id / 'profile.json'
+            )
+
             job = None
+
             try:
-                job = _ObservedRun(db, 'resume', self.on_event,
-                                   digest(asdict(p)), existing=run_id)
+                job = _ObservedRun(
+                    db,
+                    'resume',
+                    self.on_event,
+                    digest(asdict(p)),
+                    existing=run_id,
+                )
+
                 client = Client(job.emit, p.contact)
+
                 with job.stage('collection'):
                     failures = collect(db, job, client, p)
-                return self._complete(root, job, failures)
+
+                result = self._complete(root, job, failures)
+
             except BaseException as exc:
                 self._handle_failure(job, exc)
                 raise
+
+        result["library_registration"] = (
+            self._register_completed_run(root, run_id)
+        )
+
+        return result
+
 
     @staticmethod
     def _complete(root, job, failures):
@@ -393,3 +459,27 @@ class PapersWithYouApp:
 
         with DocumentRepository(root) as repo:
             return repo.restore(document_id)
+        
+    
+    def _register_completed_run(self, root, run_id):
+        """Isolate library failures from the arXiv download result."""
+
+        try:
+            return register_arxiv_run(
+                download_root=root,
+                run_id=run_id,
+                library_root=self._document_root(),
+            )
+
+        except Exception as error:
+            return {
+                "imported": [],
+                "duplicate": [],
+                "restored": [],
+                "failed": [{
+                    "paper_key": None,
+                    "error_type": type(error).__name__,
+                    "reason": str(error),
+                }],
+            }
+
