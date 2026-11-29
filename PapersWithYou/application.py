@@ -13,6 +13,9 @@ from .model import Profile, atomic_json, digest
 from .net import Client, file_lock
 from .service import collect
 from .store import Run, Store
+from .documents.repository import DocumentRepository
+from .documents.settings import get_library_root
+
 
 
 class _ObservedRun(Run):
@@ -49,10 +52,47 @@ class PapersWithYouApp:
     the same output directory: the engine serializes them with a file lock.
     """
 
-    def __init__(self, app_dir=None, output_dir=None, on_event=None):
-        self.app_dir = Path(app_dir or Path(__file__).resolve().parent.parent).resolve()
-        self.output_dir = Path(output_dir).expanduser().resolve() if output_dir is not None else None
+    
+    def __init__(
+        self,
+        app_dir=None,
+        output_dir=None,
+        on_event=None,
+        *,
+        library_root=None,
+        settings_path=None,
+    ):
+        self.app_dir = Path(
+            app_dir or Path(__file__).resolve().parent.parent
+        ).resolve()
+
+        self.output_dir = (
+            Path(output_dir).expanduser().resolve()
+            if output_dir is not None
+            else None
+        )
+
         self.on_event = on_event
+
+        # An explicit library root overrides the saved user setting.
+        if library_root is not None:
+            candidate = Path(library_root).expanduser()
+
+            if not candidate.is_absolute():
+                raise ValueError(
+                    'library_root must be an absolute path'
+                )
+
+            self.library_root = candidate.resolve()
+        else:
+            self.library_root = None
+
+        self.settings_path = (
+            Path(settings_path).expanduser().resolve()
+            if settings_path is not None
+            else None
+        )
+
 
     def _profile_path(self, path=None):
         return (Path(path).expanduser().resolve() if path is not None
@@ -235,3 +275,121 @@ class PapersWithYouApp:
                 })
             return {'run_id': run_id, 'output_dir': str(root),
                     **dict(row), 'jobs': jobs}
+
+    def _document_root(self):
+        """Resolve the current managed document library location."""
+
+        if self.library_root is not None:
+            return self.library_root
+
+        return get_library_root(
+            settings_path=self.settings_path
+        )
+
+    def list_documents(
+        self,
+        limit=100,
+        *,
+        include_deleted=False,
+    ):
+        """Return document dictionaries for the GUI or other clients."""
+
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError(
+                'limit must be an integer in 1..1000'
+            )
+
+        root = self._document_root()
+
+        # Reading an empty library must not create a new database.
+        if not (root / 'library.sqlite3').is_file():
+            return []
+
+        with DocumentRepository(root) as repo:
+            documents = repo.list_documents(
+                limit=limit,
+                include_deleted=include_deleted,
+            )
+
+            return [
+                document.to_dict()
+                for document in documents
+            ]
+
+    def get_document(
+        self,
+        document_id,
+        *,
+        include_deleted=False,
+    ):
+        """Return one document dictionary, or None if not found."""
+
+        if not isinstance(document_id, str) or not document_id:
+            raise ValueError(
+                'document_id must be a nonempty string'
+            )
+
+        root = self._document_root()
+
+        if not (root / 'library.sqlite3').is_file():
+            return None
+
+        with DocumentRepository(root) as repo:
+            document = repo.get(
+                document_id,
+                include_deleted=include_deleted,
+            )
+
+            if document is None:
+                return None
+
+            return document.to_dict()
+
+    def update_document_metadata(
+        self,
+        document_id,
+        field,
+        value,
+        *,
+        method='user',
+        evidence=None,
+    ):
+        """Update document metadata with provenance tracking."""
+
+        root = self._document_root()
+
+        if not (root / 'library.sqlite3').is_file():
+            raise KeyError(
+                f'No document library: {root}'
+            )
+
+        with DocumentRepository(root) as repo:
+            return repo.update_metadata(
+                document_id,
+                field,
+                value,
+                method=method,
+                evidence=evidence,
+            )
+
+    def delete_document(self, document_id):
+        """Logically delete a document without removing its file."""
+
+        root = self._document_root()
+
+        if not (root / 'library.sqlite3').is_file():
+            return False
+
+        with DocumentRepository(root) as repo:
+            return repo.soft_delete(document_id)
+
+    def restore_document(self, document_id):
+        """Restore a logically deleted document."""
+
+        root = self._document_root()
+
+        if not (root / 'library.sqlite3').is_file():
+            return False
+
+        with DocumentRepository(root) as repo:
+            return repo.restore(document_id)
