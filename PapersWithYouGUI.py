@@ -7,7 +7,9 @@ from nicegui import ui
 
 from PapersWithYou.application import PapersWithYouApp
 from PapersWithYou.documents.settings import get_library_root
+from pathlib import Path
 
+GUI_LIBRARY_ROOT = None
 
 STYLE = """
 body, .q-page-container {
@@ -195,7 +197,9 @@ def home():
         accent="#91baa7",
     )
 
-    application = PapersWithYouApp()
+    application = PapersWithYouApp(
+    library_root=GUI_LIBRARY_ROOT
+    )
     current = {"page": "dashboard"}
 
     @ui.refreshable
@@ -203,7 +207,11 @@ def home():
         error = None
 
         try:
-            library_root = get_library_root()
+            library_root = (
+                GUI_LIBRARY_ROOT
+                if GUI_LIBRARY_ROOT is not None
+                else get_library_root()
+            )
             documents = application.list_documents(limit=1000)
         except Exception as exc:
             library_root = "경로를 읽지 못했습니다."
@@ -422,6 +430,7 @@ def home():
     content()
 
 
+
 if __name__ == "__main__":
     import argparse
     from multiprocessing import freeze_support
@@ -431,12 +440,31 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Launch Papers With You"
     )
+
     parser.add_argument(
         "--browser",
         action="store_true",
-        help="Open the local UI in a browser for development",
+        help="Use a browser instead of the native window",
     )
+
+    parser.add_argument(
+        "--library-root",
+        type=Path,
+        default=None,
+        help="Override the library path for this launch",
+    )
+
     args = parser.parse_args()
+
+    if args.library_root is not None:
+        candidate = args.library_root.expanduser()
+
+        if not candidate.is_absolute():
+            parser.error(
+                "--library-root requires an absolute path"
+            )
+
+        GUI_LIBRARY_ROOT = candidate.resolve()
 
     ui.run(
         native=not args.browser,
@@ -449,4 +477,5 @@ if __name__ == "__main__":
         title="Papers With You",
         favicon="📚",
     )
+
 
