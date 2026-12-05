@@ -10,6 +10,7 @@ import sqlite3
 from ..model import Paper
 from .importer import import_arxiv_pdf
 from .repository import DocumentRepository
+from .legacy_batch import find_unfinished_imports
 
 
 SUCCESS_STATES = ("complete", "cached", "recovered")
@@ -105,8 +106,25 @@ def register_arxiv_run(download_root, run_id, library_root):
 
     if not rows:
         return report
-
     with DocumentRepository(library_root) as repo:
+
+        # Detect folders left behind by a process crash.
+        # Never silently overwrite or delete these folders.
+        unfinished = find_unfinished_imports(repo)
+
+        if unfinished:
+            report["failed"].append({
+                "paper_key": None,
+                "error_type": "UnfinishedImportError",
+                "reason": (
+                    "Unfinished document import folders found. "
+                    "Manual review is required: "
+                    + ", ".join(unfinished)
+                ),
+            })
+
+            return report
+
         for row in rows:
             key = row["paper_key"]
 
