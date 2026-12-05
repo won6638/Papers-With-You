@@ -13,9 +13,11 @@ from PySide6.QtWidgets import (
     QMainWindow, QPushButton, QScrollArea, QStackedWidget,
     QVBoxLayout, QWidget,
 )
+from fastapi import background
 
 from PapersWithYou.application import PapersWithYouApp
 from PapersWithYou.documents.settings import get_library_root
+from desktop.document_browser import DocumentBrowser
 
 
 def label(text, *, role=None, wrap=False):
@@ -281,19 +283,13 @@ class MainWindow(QMainWindow):
         # My Library
         library_page = self._page("My Library")
 
-        library_card, library_body = card()
-
-        library_body.addWidget(
-            label("Documents", role="Section")
+        self.library_browser = DocumentBrowser(
+            self.backend
         )
 
-        self.library_rows = QVBoxLayout()
-        self.library_rows.setSpacing(9)
-
-        library_body.addLayout(self.library_rows)
-
-        library_page.addWidget(library_card)
-        library_page.addStretch()
+        library_page.addWidget(
+            self.library_browser, 1
+        )
 
         # Settings
         settings_page = self._page("Settings")
@@ -325,10 +321,6 @@ class MainWindow(QMainWindow):
 
         self.theme_selector.currentIndexChanged.connect(
             self.change_theme
-        )
-
-        settings_body.addWidget(
-            self.theme_selector
         )
 
         settings_body.addWidget(
@@ -399,7 +391,6 @@ class MainWindow(QMainWindow):
 
         # Keep the existing self.setStyleSheet(...) code below.
 
-
         dark = (
             self.theme_mode == "dark"
             or (
@@ -407,18 +398,6 @@ class MainWindow(QMainWindow):
                 and system_dark
             )
         )
-
-        if dark:
-            bg, sidebar, panel, text, muted, border, accent, hover = (
-                "#151c19", "#1b2420", "#222d27", "#edf5ef",
-                "#a3b5aa", "#35473c", "#91c5a8", "#30483a"
-            )
-
-        else:
-            bg, sidebar, panel, text, muted, border, accent, hover = (
-                "#f5f7f5", "#f9faf9", "#ffffff", "#27372e",
-                "#74877b", "#e3ebe5", "#386d52", "#e7f2eb"
-            )
 
         self.setStyleSheet(f"""
             QWidget#Root, QWidget#Main, QWidget#Page,
@@ -512,6 +491,31 @@ class MainWindow(QMainWindow):
                 color: {text};
                 selection-background-color: {hover};
             }}
+
+            QLineEdit, QTreeWidget, QPlainTextEdit {{
+                background: {panel};
+                color: {text};
+                border: 1px solid {border};
+                border-radius: 9px;
+                padding: 7px;
+            }}
+
+            QTreeWidget::item:selected {{
+                background: {hover};
+                color: {text};
+            }}
+
+            QHeaderView::section {{
+                background: {sidebar};
+                color: {muted};
+                border: none;
+                border-bottom: 1px solid {border};
+                padding: 8px;
+            }}
+
+            QSplitter::handle {{
+                background: {border};
+            }}
         """)
 
     @staticmethod
@@ -589,8 +593,9 @@ class MainWindow(QMainWindow):
                 f"{type(error).__name__}: {error}"
             )
 
-            self._render_rows(
-                self.recent_rows, []
+            self.library_browser.set_documents(
+                [],
+                error=message,
             )
 
             self._render_rows(
@@ -624,9 +629,9 @@ class MainWindow(QMainWindow):
             documents[:5],
         )
 
-        self._render_rows(
-            self.library_rows,
+        self.library_browser.set_documents(
             documents,
+            truncated=(len(documents) == 1000),
         )
 
         self.statusBar().showMessage(
