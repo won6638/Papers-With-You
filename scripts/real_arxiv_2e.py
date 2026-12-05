@@ -249,6 +249,87 @@ def hash_file(path):
     return digest.hexdigest()
 
 
+def check_metadata_snapshot(
+    snapshot_path: Path,
+    current_path: Path,
+    *,
+    expected_sha256: str,
+    expected_bytes: int,
+) -> None:
+    """Compare stable metadata while allowing validation time to change."""
+
+    try:
+        snapshot = json.loads(
+            Path(snapshot_path).read_text(encoding="utf-8")
+        )
+
+        current = json.loads(
+            Path(current_path).read_text(encoding="utf-8")
+        )
+
+    except (
+        OSError,
+        UnicodeError,
+        json.JSONDecodeError,
+    ) as error:
+        raise AssertionError(
+            f"Metadata cannot be read: {error}"
+        ) from error
+
+    if (
+        not isinstance(snapshot, dict)
+        or not isinstance(current, dict)
+    ):
+        raise AssertionError(
+            "Metadata JSON must contain an object"
+        )
+
+    # Both records must describe the PDF we actually verified.
+    for label, data in (
+        ("snapshot", snapshot),
+        ("current", current),
+    ):
+        file_info = data.get("file")
+
+        if not isinstance(file_info, dict):
+            raise AssertionError(
+                f"{label} is missing file metadata"
+            )
+
+        if (
+            file_info.get("sha256") != expected_sha256
+            or file_info.get("bytes") != expected_bytes
+        ):
+            raise AssertionError(
+                f"{label} PDF hash/size mismatch"
+            )
+
+    # A new validation timestamp is expected after resume().
+    previous = {
+        key: value
+        for key, value in snapshot.items()
+        if key != "validated_at"
+    }
+
+    latest = {
+        key: value
+        for key, value in current.items()
+        if key != "validated_at"
+    }
+
+    if previous != latest:
+        changed_fields = sorted(
+            key
+            for key in (previous.keys() | latest.keys())
+            if previous.get(key) != latest.get(key)
+        )
+
+        raise AssertionError(
+            "Stable metadata fields differ: "
+            + ", ".join(changed_fields)
+        )
+
+
 def verify():
     """Audit the actual PDF files, SQLite records and metadata."""
 
@@ -380,14 +461,13 @@ def verify():
                     source.parent / "metadata.json"
                 )
 
-                if (
-                    not legacy.is_file()
-                    or legacy.read_bytes()
-                    != original_meta.read_bytes()
-                ):
-                    raise AssertionError(
-                        "Original metadata snapshot mismatch"
-                    )
+                
+                check_metadata_snapshot(
+                    legacy,
+                    original_meta,
+                    expected_sha256=original_hash,
+                    expected_bytes=size,
+                )
 
                 passed.append({
                     "id": paper_id,
