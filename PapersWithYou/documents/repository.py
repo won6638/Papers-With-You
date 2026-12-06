@@ -20,43 +20,109 @@ class DuplicateDocumentError(ValueError):
 def _now():
     return datetime.now(timezone.utc).isoformat()
 
+SYSTEM_COLLECTIONS = (
+    ("type:research_paper", "연구 논문", "research_paper"),
+    ("type:ebook", "전자책", "ebook"),
+    ("type:technical_document", "기술문서", "technical_document"),
+    ("type:official_document", "공식 문서", "official_document"),
+    ("type:personal_document", "개인 문서", "personal_document"),
+    ("type:other", "기타", "other"),
+)
 
 class DocumentRepository:
     """Manage Document metadata only, without touching original files."""
-
     def __init__(self, root):
         self.root = Path(root).expanduser().resolve()
         self.root.mkdir(parents=True, exist_ok=True)
 
-        self.db_path = self.root / 'library.sqlite3'
+        self.db_path = self.root / "library.sqlite3"
         self.conn = sqlite3.connect(self.db_path, timeout=10)
         self.conn.row_factory = sqlite3.Row
 
         try:
+            self.conn.execute("PRAGMA foreign_keys = ON")
+
             version = self.conn.execute(
-                'PRAGMA user_version'
+                "PRAGMA user_version"
             ).fetchone()[0]
 
-            if version not in (0, 1):
+            if version not in (0, 1, 2):
                 raise ValueError(
-                    f'Unsupported library DB version: {version}'
+                    f"Unsupported library DB version: {version}"
                 )
 
-            self.conn.execute('''
-                CREATE TABLE IF NOT EXISTS documents (
-                    document_id TEXT PRIMARY KEY,
-                    sha256 TEXT NOT NULL UNIQUE,
-                    payload_json TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    deleted_at TEXT
+            # Migrate atomically from v0/v1 to v2.
+            with self.conn:
+                self.conn.execute("BEGIN IMMEDIATE")
+
+                self.conn.execute("""
+                    CREATE TABLE IF NOT EXISTS documents (
+                        document_id TEXT PRIMARY KEY,
+                        sha256 TEXT NOT NULL UNIQUE,
+                        payload_json TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        deleted_at TEXT
+                    )
+                """)
+
+                self.conn.execute("""
+                    CREATE TABLE IF NOT EXISTS collections (
+                        collection_id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                        rule_type TEXT,
+                        rule_tag TEXT,
+                        is_system INTEGER NOT NULL DEFAULT 0,
+                        created_at TEXT NOT NULL
+                    )
+                """)
+
+                self.conn.execute("""
+                    CREATE TABLE IF NOT EXISTS collection_overrides (
+                        collection_id TEXT NOT NULL,
+                        document_id TEXT NOT NULL,
+                        decision TEXT NOT NULL
+                            CHECK(decision IN ('include', 'exclude')),
+
+                        PRIMARY KEY (
+                            collection_id,
+                            document_id
+                        ),
+
+                        FOREIGN KEY (collection_id)
+                            REFERENCES collections(collection_id)
+                            ON DELETE CASCADE,
+
+                        FOREIGN KEY (document_id)
+                            REFERENCES documents(document_id)
+                            ON DELETE CASCADE
+                    )
+                """)
+
+                for collection_id, name, document_type in (
+                    SYSTEM_COLLECTIONS
+                ):
+                    self.conn.execute("""
+                        INSERT OR IGNORE INTO collections
+                        (
+                            collection_id,
+                            name,
+                            rule_type,
+                            rule_tag,
+                            is_system,
+                            created_at
+                        )
+                        VALUES (?, ?, ?, NULL, 1, ?)
+                    """, (
+                        collection_id,
+                        name,
+                        document_type,
+                        _now(),
+                    ))
+
+                self.conn.execute(
+                    "PRAGMA user_version = 2"
                 )
-            ''')
-
-            if version == 0:
-                self.conn.execute('PRAGMA user_version = 1')
-
-            self.conn.commit()
 
         except Exception:
             self.conn.close()

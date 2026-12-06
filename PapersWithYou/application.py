@@ -20,6 +20,9 @@ from .documents.auto_register import register_arxiv_run
 from .documents.local_import import (
     import_local_pdf as import_local_pdf_into_repository,
 )
+from .documents.collection_repository import (
+    CollectionRepository,
+)
 
 class _ObservedRun(Run):
     def __init__(self, store, kind, callback, profile_hash='', existing=None):
@@ -503,4 +506,105 @@ class PapersWithYouApp:
                     "reason": str(error),
                 }],
             }
+
+    def list_collections(self):
+        with DocumentRepository(self._document_root()) as repo:
+            return CollectionRepository(
+                repo
+            ).list_collections()
+
+    def create_collection(
+        self,
+        name,
+        *,
+        document_type=None,
+        tag=None,
+    ):
+        with DocumentRepository(self._document_root()) as repo:
+            return CollectionRepository(repo).create_collection(
+                name,
+                document_type=document_type,
+                tag=tag,
+            )
+
+    def list_collection_documents(
+        self,
+        collection_id,
+        *,
+        limit=1000,
+    ):
+        with DocumentRepository(self._document_root()) as repo:
+            documents = CollectionRepository(
+                repo
+            ).list_documents(
+                collection_id,
+                limit=limit,
+            )
+
+            return [
+                document.to_dict()
+                for document in documents
+            ]
+
+    def collections_for_document(self, document_id):
+        with DocumentRepository(self._document_root()) as repo:
+            return CollectionRepository(
+                repo
+            ).collections_for_document(document_id)
+
+    def add_document_to_collection(
+        self,
+        collection_id,
+        document_id,
+    ):
+        with DocumentRepository(self._document_root()) as repo:
+            CollectionRepository(repo).add_document(
+                collection_id, document_id
+            )
+
+    def remove_document_from_collection(
+        self,
+        collection_id,
+        document_id,
+    ):
+        with DocumentRepository(self._document_root()) as repo:
+            CollectionRepository(repo).remove_document(
+                collection_id, document_id
+            )
+
+    def reset_collection_membership(
+        self,
+        collection_id,
+        document_id,
+    ):
+        with DocumentRepository(self._document_root()) as repo:
+            CollectionRepository(repo).reset_override(
+                collection_id, document_id
+            )
+
+    def rename_collection(self, collection_id, name):
+        with DocumentRepository(self._document_root()) as repo:
+            CollectionRepository(repo).rename_collection(
+                collection_id, name
+            )
+
+    def set_collection_rule(
+        self,
+        collection_id,
+        *,
+        document_type=None,
+        tag=None,
+    ):
+        with DocumentRepository(self._document_root()) as repo:
+            CollectionRepository(repo).set_rule(
+                collection_id,
+                document_type=document_type,
+                tag=tag,
+            )
+
+    def delete_collection(self, collection_id):
+        with DocumentRepository(self._document_root()) as repo:
+            CollectionRepository(repo).delete_collection(
+                collection_id
+            )
 

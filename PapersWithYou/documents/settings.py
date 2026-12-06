@@ -97,8 +97,8 @@ def _contains_library_data(root: Path) -> bool:
                 'PRAGMA user_version'
             ).fetchone()[0]
 
-            if version != 1:
-                return True
+            if version not in (1, 2):
+                 return True
 
             columns = {
                 row[1]
