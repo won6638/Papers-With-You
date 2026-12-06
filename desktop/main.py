@@ -11,7 +11,7 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
     QMainWindow, QPushButton, QScrollArea, QStackedWidget,
-    QVBoxLayout, QWidget,
+    QVBoxLayout, QWidget,QFileDialog, QMessageBox,
 )
 from fastapi import background
 
@@ -226,8 +226,17 @@ class MainWindow(QMainWindow):
         refresh.clicked.connect(
             self.refresh_documents
         )
-
+        
         top.addWidget(refresh)
+
+        self.import_button = QPushButton("PDF 가져오기")
+        self.import_button.setObjectName("ActionButton")
+        self.import_button.clicked.connect(
+            self.choose_local_pdf
+        )
+
+        top.addWidget(self.import_button)
+
         main_layout.addWidget(header)
 
         self.stack = QStackedWidget()
@@ -637,6 +646,58 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f"문서 {len(documents)}개 조회 완료"
         )
+        
+    
+    def choose_local_pdf(self):
+        """Select and import one local PDF."""
+
+        filename, _filter = QFileDialog.getOpenFileName(
+            self,
+            "가져올 PDF 선택",
+            str(Path.home()),
+            "PDF 문서 (*.pdf *.PDF)",
+        )
+
+        if not filename:
+            return
+
+        try:
+            result = self.backend.import_local_pdf(
+                filename
+            )
+
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "PDF 가져오기 실패",
+                f"{type(error).__name__}: {error}",
+            )
+            return
+
+        # Reload the library from SQLite.
+        self.refresh_documents()
+
+        messages = {
+            "imported": "새 PDF가 등록됐어.",
+            "duplicate": "이미 등록된 PDF야.",
+            "restored": "삭제 상태였던 문서를 복원했어.",
+        }
+
+        message = messages.get(
+            result["status"],
+            "가져오기 작업이 완료됐어.",
+        )
+
+        QMessageBox.information(
+            self,
+            "PDF 가져오기",
+            message,
+        )
+
+        # Navigate to My Library.
+        self.stack.setCurrentIndex(1)
+        self.nav_buttons[1].setChecked(True)
+
 
 
 def main():

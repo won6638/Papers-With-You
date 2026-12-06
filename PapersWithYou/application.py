@@ -17,6 +17,9 @@ from .documents.repository import DocumentRepository
 from .documents.settings import get_library_root
 
 from .documents.auto_register import register_arxiv_run
+from .documents.local_import import (
+    import_local_pdf as import_local_pdf_into_repository,
+)
 
 class _ObservedRun(Run):
     def __init__(self, store, kind, callback, profile_hash='', existing=None):
@@ -351,6 +354,24 @@ class PapersWithYouApp:
         return get_library_root(
             settings_path=self.settings_path
         )
+
+
+    def import_local_pdf(self, pdf_path):
+        """Import a local PDF into the configured library."""
+
+        if not isinstance(pdf_path, (str, Path)):
+            raise TypeError(
+                "pdf_path must be a string or Path"
+            )
+
+        with DocumentRepository(
+            self._document_root()
+        ) as repo:
+            return import_local_pdf_into_repository(
+                repo,
+                pdf_path,
+            )
+
 
     def list_documents(
         self,
