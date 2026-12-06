@@ -18,6 +18,7 @@ from fastapi import background
 from PapersWithYou.application import PapersWithYouApp
 from PapersWithYou.documents.settings import get_library_root
 from desktop.document_browser import DocumentBrowser
+from desktop.collection_workspace import CollectionWorkspace
 
 
 def label(text, *, role=None, wrap=False):
@@ -292,12 +293,16 @@ class MainWindow(QMainWindow):
         # My Library
         library_page = self._page("My Library")
 
-        self.library_browser = DocumentBrowser(
+        self.library_workspace = CollectionWorkspace(
             self.backend
         )
 
+        self.library_browser = (
+            self.library_workspace.browser
+        )
+
         library_page.addWidget(
-            self.library_browser, 1
+            self.library_workspace, 1
         )
 
         # Settings
@@ -352,8 +357,8 @@ class MainWindow(QMainWindow):
 
         settings_body.addWidget(
             label(
-                "현재는 읽기 전용 대시보드야. "
-                "저장 경로 변경은 아직 지원하지 않아.",
+                "문서 및 Collection 관리가 가능합니다. "
+                "라이브러리 저장 경로 변경은 아직 지원하지 않습니다.",
                 role="Muted",
                 wrap=True,
             )
@@ -501,7 +506,7 @@ class MainWindow(QMainWindow):
                 selection-background-color: {hover};
             }}
 
-            QLineEdit, QTreeWidget, QPlainTextEdit {{
+            QLineEdit, QListWidget, QTreeWidget, QPlainTextEdit {{
                 background: {panel};
                 color: {text};
                 border: 1px solid {border};
@@ -509,6 +514,7 @@ class MainWindow(QMainWindow):
                 padding: 7px;
             }}
 
+            QListWidget::item:selected,
             QTreeWidget::item:selected {{
                 background: {hover};
                 color: {text};
@@ -602,13 +608,13 @@ class MainWindow(QMainWindow):
                 f"{type(error).__name__}: {error}"
             )
 
-            self.library_browser.set_documents(
+            self.library_workspace.set_documents(
                 [],
                 error=message,
             )
 
             self._render_rows(
-                self.library_rows, []
+                self.recent_rows, []
             )
 
             self.statusBar().showMessage(message)
@@ -638,11 +644,11 @@ class MainWindow(QMainWindow):
             documents[:5],
         )
 
-        self.library_browser.set_documents(
+        self.library_workspace.set_documents(
             documents,
             truncated=(len(documents) == 1000),
         )
-
+                
         self.statusBar().showMessage(
             f"문서 {len(documents)}개 조회 완료"
         )
