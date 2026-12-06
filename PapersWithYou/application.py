@@ -607,4 +607,13 @@ class PapersWithYouApp:
             CollectionRepository(repo).delete_collection(
                 collection_id
             )
+            
+    def get_document_version_info(self, document_id):
+        with DocumentRepository(self._document_root()) as repo:
+            return repo.get_version_info(document_id)
+
+    def list_document_versions(self, document_id):
+        with DocumentRepository(self._document_root()) as repo:
+            return repo.list_document_versions(document_id)
+
 

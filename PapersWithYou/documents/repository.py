@@ -7,7 +7,7 @@ import json
 import sqlite3
 
 from .model import Document
-
+from uuid import uuid4
 
 class DuplicateDocumentError(ValueError):
     """A document with identical file bytes is already registered."""
@@ -46,12 +46,12 @@ class DocumentRepository:
                 "PRAGMA user_version"
             ).fetchone()[0]
 
-            if version not in (0, 1, 2):
+            if version not in (0, 1, 2, 3):
                 raise ValueError(
                     f"Unsupported library DB version: {version}"
                 )
 
-            # Migrate atomically from v0/v1 to v2.
+            # Migrate atomically from an older schema to v3.
             with self.conn:
                 self.conn.execute("BEGIN IMMEDIATE")
 
@@ -120,9 +120,89 @@ class DocumentRepository:
                         _now(),
                     ))
 
+                
+                # Foundation-2A: Logical document families.
+                self.conn.execute("""
+                    CREATE TABLE IF NOT EXISTS document_families (
+                        family_id TEXT PRIMARY KEY,
+                        created_at TEXT NOT NULL
+                    )
+                """)
+
+                self.conn.execute("""
+                    CREATE TABLE IF NOT EXISTS document_versions (
+                        document_id TEXT PRIMARY KEY,
+                        family_id TEXT NOT NULL,
+                        version_number INTEGER NOT NULL
+                            CHECK(version_number >= 1),
+                        parent_document_id TEXT,
+                        change_note TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL,
+
+                        UNIQUE(family_id, version_number),
+
+                        FOREIGN KEY(document_id)
+                            REFERENCES documents(document_id),
+
+                        FOREIGN KEY(family_id)
+                            REFERENCES document_families(family_id),
+
+                        FOREIGN KEY(parent_document_id)
+                            REFERENCES documents(document_id)
+                    )
+                """)
+
+                self.conn.execute("""
+                    CREATE INDEX IF NOT EXISTS
+                    idx_document_versions_family
+                    ON document_versions(
+                        family_id, version_number
+                    )
+                """)
+
+                # Existing documents become independent v1 records.
+                # Their Document IDs, JSON and PDF files are unchanged.
+                if version < 3:
+                    existing = self.conn.execute("""
+                        SELECT document_id, created_at
+                        FROM documents
+                    """).fetchall()
+
+                    for row in existing:
+                        family_id = (
+                            "fam-" + row["document_id"][4:]
+                        )
+
+                        self.conn.execute("""
+                            INSERT INTO document_families
+                            (family_id, created_at)
+                            VALUES (?, ?)
+                        """, (
+                            family_id,
+                            row["created_at"],
+                        ))
+
+                        self.conn.execute("""
+                            INSERT INTO document_versions
+                            (
+                                document_id,
+                                family_id,
+                                version_number,
+                                parent_document_id,
+                                change_note,
+                                created_at
+                            )
+                            VALUES (?, ?, 1, NULL, '', ?)
+                        """, (
+                            row["document_id"],
+                            family_id,
+                            row["created_at"],
+                        ))
+
                 self.conn.execute(
-                    "PRAGMA user_version = 2"
+                    "PRAGMA user_version = 3"
                 )
+
 
         except Exception:
             self.conn.close()
@@ -136,53 +216,158 @@ class DocumentRepository:
 
     def __exit__(self, exc_type, exc_value, traceback):
         self.close()
-
-    def add(self, document: Document) -> str:
-        """Register a document; reject duplicate SHA-256."""
+    
+    def add(
+        self,
+        document: Document,
+        *,
+        parent_document_id=None,
+        change_note="",
+    ) -> str:
+        """Register a document or append a new document version."""
 
         if not isinstance(document, Document):
-            raise TypeError('Expected a Document instance')
+            raise TypeError("Expected a Document instance")
+
+        if (
+            not isinstance(change_note, str)
+            or len(change_note) > 1000
+        ):
+            raise ValueError("Invalid change note")
+
+        if parent_document_id is not None and (
+            not isinstance(parent_document_id, str)
+            or not parent_document_id
+        ):
+            raise ValueError("Invalid parent document ID")
 
         payload = json.dumps(
             document.to_dict(),
             ensure_ascii=False,
         )
+
         timestamp = _now()
 
         try:
             with self.conn:
-                self.conn.execute(
-                    '''
+                self.conn.execute("BEGIN IMMEDIATE")
+
+                if parent_document_id is None:
+                    # A newly imported independent document.
+                    family_id = (
+                        "fam-" + document.document_id[4:]
+                    )
+                    version_number = 1
+
+                else:
+                    # A new version of an existing document.
+                    parent = self.conn.execute("""
+                        SELECT
+                            v.family_id,
+                            v.version_number,
+                            d.deleted_at
+                        FROM document_versions AS v
+                        JOIN documents AS d
+                            ON d.document_id = v.document_id
+                        WHERE v.document_id = ?
+                    """, (
+                        parent_document_id,
+                    )).fetchone()
+
+                    if parent is None:
+                        raise KeyError(
+                            "Parent document does not exist"
+                        )
+
+                    if parent["deleted_at"] is not None:
+                        raise ValueError(
+                            "Cannot revise a deleted document"
+                        )
+
+                    family_id = parent["family_id"]
+
+                    latest = self.conn.execute("""
+                        SELECT MAX(version_number)
+                        FROM document_versions
+                        WHERE family_id = ?
+                    """, (
+                        family_id,
+                    )).fetchone()[0]
+
+                    # Linear history first. Branching comes later.
+                    if parent["version_number"] != latest:
+                        raise ValueError(
+                            "Only the latest version can be revised"
+                        )
+
+                    version_number = latest + 1
+
+                self.conn.execute("""
                     INSERT INTO documents
-                    (document_id, sha256, payload_json,
-                     created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?)
-                    ''',
                     (
-                        document.document_id,
-                        document.file.sha256,
-                        payload,
+                        document_id,
+                        sha256,
+                        payload_json,
+                        created_at,
+                        updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?)
+                """, (
+                    document.document_id,
+                    document.file.sha256,
+                    payload,
+                    timestamp,
+                    timestamp,
+                ))
+
+                if parent_document_id is None:
+                    self.conn.execute("""
+                        INSERT INTO document_families
+                        (family_id, created_at)
+                        VALUES (?, ?)
+                    """, (
+                        family_id,
                         timestamp,
-                        timestamp,
-                    ),
-                )
+                    ))
+
+                self.conn.execute("""
+                    INSERT INTO document_versions
+                    (
+                        document_id,
+                        family_id,
+                        version_number,
+                        parent_document_id,
+                        change_note,
+                        created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, (
+                    document.document_id,
+                    family_id,
+                    version_number,
+                    parent_document_id,
+                    change_note,
+                    timestamp,
+                ))
 
         except sqlite3.IntegrityError as error:
             row = self.conn.execute(
-                'SELECT document_id FROM documents WHERE sha256 = ?',
+                "SELECT document_id FROM documents "
+                "WHERE sha256 = ?",
                 (document.file.sha256,),
             ).fetchone()
 
             if row is not None:
                 raise DuplicateDocumentError(
-                    row['document_id']
+                    row["document_id"]
                 ) from error
 
             raise ValueError(
-                'Document ID already exists'
+                "Document ID or version already exists"
             ) from error
 
         return document.document_id
+
 
     def get(
         self,
@@ -353,3 +538,55 @@ class DocumentRepository:
             )
 
         return cursor.rowcount == 1
+    
+    
+    def get_version_info(self, document_id):
+        """Return the version identity of one document."""
+
+        row = self.conn.execute("""
+            SELECT
+                document_id,
+                family_id,
+                version_number,
+                parent_document_id,
+                change_note,
+                created_at
+            FROM document_versions
+            WHERE document_id = ?
+        """, (
+            document_id,
+        )).fetchone()
+
+        return dict(row) if row is not None else None
+
+    def list_document_versions(self, document_id):
+        """List every version in the document's family."""
+
+        info = self.get_version_info(document_id)
+
+        if info is None:
+            raise KeyError(
+                f"Unknown document: {document_id}"
+            )
+
+        rows = self.conn.execute("""
+            SELECT
+                v.document_id,
+                v.family_id,
+                v.version_number,
+                v.parent_document_id,
+                v.change_note,
+                v.created_at,
+                d.sha256,
+                d.deleted_at
+            FROM document_versions AS v
+            JOIN documents AS d
+                ON d.document_id = v.document_id
+            WHERE v.family_id = ?
+            ORDER BY v.version_number
+        """, (
+            info["family_id"],
+        )).fetchall()
+
+        return [dict(row) for row in rows]
+
