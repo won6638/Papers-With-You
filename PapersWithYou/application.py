@@ -23,6 +23,11 @@ from .documents.local_import import (
 from .documents.collection_repository import (
     CollectionRepository,
 )
+from .documents.revised_import import (
+    import_revised_pdf as import_revised_pdf_into_repository,
+)
+
+
 
 class _ObservedRun(Run):
     def __init__(self, store, kind, callback, profile_hash='', existing=None):
@@ -58,7 +63,7 @@ class PapersWithYouApp:
     the same output directory: the engine serializes them with a file lock.
     """
 
-    
+
     def __init__(
         self,
         app_dir=None,
@@ -186,7 +191,7 @@ class PapersWithYouApp:
                 self._handle_failure(job, exc)
                 raise
 
-    
+
     def download(self, run_id, positions, *, output_dir=None):
         """Download approved papers and register valid PDFs."""
 
@@ -255,7 +260,7 @@ class PapersWithYouApp:
         return result
 
 
-    
+
     def resume(self, run_id, *, output_dir=None):
         """Resume collection and register validated PDFs."""
 
@@ -483,8 +488,8 @@ class PapersWithYouApp:
 
         with DocumentRepository(root) as repo:
             return repo.restore(document_id)
-        
-    
+
+
     def _register_completed_run(self, root, run_id):
         """Isolate library failures from the arXiv download result."""
 
@@ -607,7 +612,7 @@ class PapersWithYouApp:
             CollectionRepository(repo).delete_collection(
                 collection_id
             )
-            
+
     def get_document_version_info(self, document_id):
         with DocumentRepository(self._document_root()) as repo:
             return repo.get_version_info(document_id)
@@ -617,3 +622,19 @@ class PapersWithYouApp:
             return repo.list_document_versions(document_id)
 
 
+    def import_revised_pdf(
+        self,
+        parent_document_id,
+        pdf_path,
+        *,
+        change_note,
+    ):
+        """Register a revised PDF as a new document version."""
+
+        with DocumentRepository(self._document_root()) as repo:
+            return import_revised_pdf_into_repository(
+                repo,
+                parent_document_id,
+                pdf_path,
+                change_note=change_note,
+            )

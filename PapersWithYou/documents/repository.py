@@ -120,7 +120,7 @@ class DocumentRepository:
                         _now(),
                     ))
 
-                
+
                 # Foundation-2A: Logical document families.
                 self.conn.execute("""
                     CREATE TABLE IF NOT EXISTS document_families (
@@ -216,7 +216,7 @@ class DocumentRepository:
 
     def __exit__(self, exc_type, exc_value, traceback):
         self.close()
-    
+
     def add(
         self,
         document: Document,
@@ -349,6 +349,22 @@ class DocumentRepository:
                     change_note,
                     timestamp,
                 ))
+
+
+                # A revision inherits the parent's user decisions
+                # about Collection membership.
+                if parent_document_id is not None:
+                    self.conn.execute("""
+                        INSERT INTO collection_overrides
+                        (collection_id, document_id, decision)
+                        SELECT collection_id, ?, decision
+                        FROM collection_overrides
+                        WHERE document_id = ?
+                    """, (
+                        document.document_id,
+                        parent_document_id,
+                    ))
+
 
         except sqlite3.IntegrityError as error:
             row = self.conn.execute(
@@ -538,8 +554,8 @@ class DocumentRepository:
             )
 
         return cursor.rowcount == 1
-    
-    
+
+
     def get_version_info(self, document_id):
         """Return the version identity of one document."""
 
@@ -589,4 +605,3 @@ class DocumentRepository:
         )).fetchall()
 
         return [dict(row) for row in rows]
-
