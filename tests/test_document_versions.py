@@ -221,7 +221,7 @@ class DocumentVersionTests(unittest.TestCase):
                 "PRAGMA user_version"
             ).fetchone()[0]
 
-            self.assertEqual(version, 3)
+            self.assertEqual(version, 4)
 
             self.assertIsNotNone(
                 upgraded.get(legacy.document_id)

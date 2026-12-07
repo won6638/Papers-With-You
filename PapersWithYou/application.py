@@ -14,6 +14,7 @@ from .net import Client, file_lock
 from .service import collect
 from .store import Run, Store
 from .documents.repository import DocumentRepository
+from .projects.repository import ProjectRepository
 from .documents.settings import get_library_root
 
 from .documents.auto_register import register_arxiv_run
@@ -620,6 +621,112 @@ class PapersWithYouApp:
     def list_document_versions(self, document_id):
         with DocumentRepository(self._document_root()) as repo:
             return repo.list_document_versions(document_id)
+
+
+    # Foundation-3A: Project Application API.
+
+    def create_project(
+        self,
+        name,
+        *,
+        description="",
+        auto_latest=True,
+    ):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).create_project(
+                name,
+                description=description,
+                auto_latest=auto_latest,
+            )
+
+    def list_projects(self):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).list_projects()
+
+    def get_project(self, project_id):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).get_project(
+                project_id
+            )
+
+    def set_project_auto_latest(self, project_id, enabled):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).set_auto_latest(
+                project_id, enabled
+            )
+
+    def complete_project(self, project_id):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).complete_project(
+                project_id
+            )
+
+    def reopen_project(self, project_id):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).reopen_project(
+                project_id
+            )
+
+    def add_project_document(self, project_id, document_id):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).add_document(
+                project_id, document_id
+            )
+
+    def list_project_document_references(self, project_id):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).list_document_references(
+                project_id
+            )
+
+    def get_project_document_reference(
+        self,
+        project_id,
+        family_id,
+    ):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).get_document_reference(
+                project_id, family_id
+            )
+
+    def select_project_document_version(
+        self,
+        project_id,
+        family_id,
+        document_id,
+    ):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).select_version(
+                project_id,
+                family_id,
+                document_id,
+            )
+
+    def pin_project_document(self, project_id, family_id):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).pin_document(
+                project_id, family_id
+            )
+
+    def unpin_project_document(self, project_id, family_id):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).unpin_document(
+                project_id, family_id
+            )
+
+    def remove_project_document(self, project_id, family_id):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).remove_document(
+                project_id, family_id
+            )
+
+    def list_project_events(self, project_id, *, limit=100):
+        with DocumentRepository(self._document_root()) as repo:
+            return ProjectRepository(repo).list_events(
+                project_id,
+                limit=limit,
+            )
+
 
 
     def import_revised_pdf(

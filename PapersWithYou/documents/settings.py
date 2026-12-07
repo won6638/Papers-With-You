@@ -97,7 +97,7 @@ def _contains_library_data(root: Path) -> bool:
                 'PRAGMA user_version'
             ).fetchone()[0]
 
-            if version not in (1, 2, 3):
+            if version not in (1, 2, 3, 4):
                  return True
 
             columns = {
@@ -158,7 +158,7 @@ def set_library_root(
             'a verified migration is required'
         )
 
-    
+
     if candidate.exists():
         if (
             not candidate.is_dir()

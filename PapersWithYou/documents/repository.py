@@ -46,7 +46,7 @@ class DocumentRepository:
                 "PRAGMA user_version"
             ).fetchone()[0]
 
-            if version not in (0, 1, 2, 3):
+            if version not in (0, 1, 2, 3, 4):
                 raise ValueError(
                     f"Unsupported library DB version: {version}"
                 )
@@ -199,8 +199,72 @@ class DocumentRepository:
                             row["created_at"],
                         ))
 
+
+                # Foundation-3A: Projects and version references.
+                self.conn.execute("""
+                    CREATE TABLE IF NOT EXISTS projects (
+                        project_id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        description TEXT NOT NULL DEFAULT '',
+                        auto_latest INTEGER NOT NULL DEFAULT 1
+                            CHECK(auto_latest IN (0, 1)),
+                        status TEXT NOT NULL DEFAULT 'active'
+                            CHECK(status IN ('active', 'completed')),
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        completed_at TEXT
+                    )
+                """)
+
+                self.conn.execute("""
+                    CREATE TABLE IF NOT EXISTS project_documents (
+                        project_id TEXT NOT NULL,
+                        family_id TEXT NOT NULL,
+                        mode TEXT NOT NULL
+                            CHECK(mode IN ('auto','manual','pinned')),
+                        selected_document_id TEXT,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+
+                        PRIMARY KEY(project_id, family_id),
+
+                        CHECK (
+                            (mode='auto'
+                             AND selected_document_id IS NULL)
+                            OR
+                            (mode IN ('manual','pinned')
+                             AND selected_document_id IS NOT NULL)
+                        ),
+
+                        FOREIGN KEY(project_id)
+                            REFERENCES projects(project_id),
+
+                        FOREIGN KEY(family_id)
+                            REFERENCES document_families(family_id),
+
+                        FOREIGN KEY(selected_document_id)
+                            REFERENCES documents(document_id)
+                    )
+                """)
+
+                self.conn.execute("""
+                    CREATE TABLE IF NOT EXISTS audit_events (
+                        event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        entity_kind TEXT NOT NULL,
+                        entity_id TEXT NOT NULL,
+                        action TEXT NOT NULL,
+                        payload_json TEXT NOT NULL,
+                        created_at TEXT NOT NULL
+                    )
+                """)
+
+                self.conn.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_project_audit
+                    ON audit_events(entity_kind, entity_id, event_id)
+                """)
+
                 self.conn.execute(
-                    "PRAGMA user_version = 3"
+                    "PRAGMA user_version = 4"
                 )
 
 
