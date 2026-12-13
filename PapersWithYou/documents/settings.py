@@ -97,7 +97,7 @@ def _contains_library_data(root: Path) -> bool:
                 'PRAGMA user_version'
             ).fetchone()[0]
 
-            if version not in (1, 2, 3, 4):
+            if version not in (1, 2, 3, 4, 5):
                  return True
 
             columns = {
@@ -119,11 +119,25 @@ def _contains_library_data(root: Path) -> bool:
             if not required.issubset(columns):
                 return True
 
+
             row = conn.execute(
                 'SELECT 1 FROM documents LIMIT 1'
             ).fetchone()
 
-            return row is not None
+            if row is not None:
+                return True
+
+            # Projects may exist without any documents.
+            if version >= 4:
+                row = conn.execute(
+                    'SELECT 1 FROM projects LIMIT 1'
+                ).fetchone()
+
+                if row is not None:
+                    return True
+
+            return False
+
 
     except (sqlite3.Error, OSError):
         return True

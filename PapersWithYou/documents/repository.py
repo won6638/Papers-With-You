@@ -46,7 +46,7 @@ class DocumentRepository:
                 "PRAGMA user_version"
             ).fetchone()[0]
 
-            if version not in (0, 1, 2, 3, 4):
+            if version not in (0, 1, 2, 3, 4, 5):
                 raise ValueError(
                     f"Unsupported library DB version: {version}"
                 )
@@ -263,8 +263,42 @@ class DocumentRepository:
                     ON audit_events(entity_kind, entity_id, event_id)
                 """)
 
+                self.conn.execute("""
+                    CREATE TABLE IF NOT EXISTS project_requirements (
+                        requirement_id TEXT PRIMARY KEY,
+                        project_id TEXT NOT NULL,
+
+                        title TEXT NOT NULL,
+                        description TEXT NOT NULL DEFAULT '',
+                        completion_criteria TEXT NOT NULL DEFAULT '',
+
+                        status TEXT NOT NULL DEFAULT 'todo'
+                            CHECK (
+                                status IN (
+                                    'todo',
+                                    'in_progress',
+                                    'done',
+                                    'archived'
+                                )
+                            ),
+
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+
+                        FOREIGN KEY(project_id)
+                            REFERENCES projects(project_id)
+                            ON DELETE RESTRICT
+                    )
+                """)
+
+                self.conn.execute("""
+                    CREATE INDEX IF NOT EXISTS
+                    idx_project_requirements_project
+                    ON project_requirements(project_id, status)
+                """)
+
                 self.conn.execute(
-                    "PRAGMA user_version = 4"
+                    "PRAGMA user_version = 5"
                 )
 
 

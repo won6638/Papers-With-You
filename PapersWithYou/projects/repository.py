@@ -97,6 +97,81 @@ class ProjectRepository:
         ).fetchall()
         return [self._project(row["project_id"]) for row in rows]
 
+    def update_project_details(
+        self,
+        project_id,
+        *,
+        name,
+        description,
+    ):
+        """Update the project name and its overall goal."""
+
+        if (
+            not isinstance(name, str)
+            or not 1 <= len(name.strip()) <= 160
+        ):
+            raise ValueError(
+                "프로젝트 이름은 1~160자로 입력해 주세요."
+            )
+
+        if (
+            not isinstance(description, str)
+            or len(description) > 10000
+        ):
+            raise ValueError(
+                "프로젝트 설명은 10,000자 이하여야 합니다."
+            )
+
+        name = name.strip()
+
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+
+            project = self._project(
+                project_id,
+                writable=True,
+            )
+
+            before = {
+                "name": project["name"],
+                "description": project["description"],
+            }
+
+            after = {
+                "name": name,
+                "description": description,
+            }
+
+            if before == after:
+                return False
+
+            self.db.execute(
+                """
+                UPDATE projects
+                SET name = ?,
+                    description = ?,
+                    updated_at = ?
+                WHERE project_id = ?
+                """,
+                (
+                    name,
+                    description,
+                    _now(),
+                    project_id,
+                ),
+            )
+
+            self._log(
+                project_id,
+                "project.details_updated",
+                {
+                    "before": before,
+                    "after": after,
+                },
+            )
+
+        return True
+
     def set_auto_latest(self, project_id, enabled):
         """Change the default for NEW document links, not existing links."""
         if type(enabled) is not bool:
@@ -283,6 +358,283 @@ class ProjectRepository:
             self._log(project_id, "project.document_removed", {
                 "family_id": family_id,
             })
+
+    @staticmethod
+    def _validate_requirement(
+        title,
+        description,
+        completion_criteria,
+        status,
+    ):
+        if (
+            not isinstance(title, str)
+            or not 1 <= len(title.strip()) <= 200
+        ):
+            raise ValueError(
+                "요구사항 제목은 1~200자로 입력해 주세요."
+            )
+
+        if (
+            not isinstance(description, str)
+            or len(description) > 20000
+        ):
+            raise ValueError(
+                "요구사항 설명은 20,000자 이하여야 합니다."
+            )
+
+        if (
+            not isinstance(completion_criteria, str)
+            or len(completion_criteria) > 10000
+        ):
+            raise ValueError(
+                "완료 기준은 10,000자 이하여야 합니다."
+            )
+
+        if status not in (
+            "todo",
+            "in_progress",
+            "done",
+            "archived",
+        ):
+            raise ValueError(
+                "지원하지 않는 요구사항 상태입니다."
+            )
+
+        return {
+            "title": title.strip(),
+            "description": description,
+            "completion_criteria": completion_criteria,
+            "status": status,
+        }
+
+    def _requirement(
+        self,
+        project_id,
+        requirement_id,
+    ):
+        row = self.db.execute(
+            """
+            SELECT *
+            FROM project_requirements
+            WHERE project_id = ?
+                AND requirement_id = ?
+            """,
+            (
+                project_id,
+                requirement_id,
+            ),
+        ).fetchone()
+
+        if row is None:
+            raise KeyError(
+                "해당 프로젝트에서 요구사항을 "
+                "찾을 수 없습니다."
+            )
+
+        return dict(row)
+
+    def create_requirement(
+        self,
+        project_id,
+        title,
+        *,
+        description="",
+        completion_criteria="",
+    ):
+        """Create a requirement belonging to a project."""
+
+        values = self._validate_requirement(
+            title,
+            description,
+            completion_criteria,
+            "todo",
+        )
+
+        requirement_id = "req-" + uuid4().hex
+        stamp = _now()
+
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+
+            self._project(
+                project_id,
+                writable=True,
+            )
+
+            self.db.execute(
+                """
+                INSERT INTO project_requirements (
+                    requirement_id,
+                    project_id,
+                    title,
+                    description,
+                    completion_criteria,
+                    status,
+                    created_at,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    requirement_id,
+                    project_id,
+                    values["title"],
+                    values["description"],
+                    values["completion_criteria"],
+                    values["status"],
+                    stamp,
+                    stamp,
+                ),
+            )
+
+            self._log(
+                project_id,
+                "requirement.created",
+                {
+                    "requirement_id": requirement_id,
+                    "after": values,
+                },
+            )
+
+        return requirement_id
+
+    def get_requirement(
+        self,
+        project_id,
+        requirement_id,
+    ):
+        self._project(project_id)
+
+        return self._requirement(
+            project_id,
+            requirement_id,
+        )
+
+    def list_requirements(
+        self,
+        project_id,
+        *,
+        include_archived=False,
+    ):
+        self._project(project_id)
+
+        if type(include_archived) is not bool:
+            raise TypeError(
+                "include_archived must be bool"
+            )
+
+        if include_archived:
+            rows = self.db.execute(
+                """
+                SELECT *
+                FROM project_requirements
+                WHERE project_id = ?
+                ORDER BY created_at, requirement_id
+                """,
+                (project_id,),
+            ).fetchall()
+
+        else:
+            rows = self.db.execute(
+                """
+                SELECT *
+                FROM project_requirements
+                WHERE project_id = ?
+                    AND status != 'archived'
+                ORDER BY created_at, requirement_id
+                """,
+                (project_id,),
+            ).fetchall()
+
+        return [dict(row) for row in rows]
+
+    def update_requirement(
+        self,
+        project_id,
+        requirement_id,
+        *,
+        title=None,
+        description=None,
+        completion_criteria=None,
+        status=None,
+    ):
+        """Update specified fields and retain the audit history."""
+
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+
+            self._project(
+                project_id,
+                writable=True,
+            )
+
+            requirement = self._requirement(
+                project_id,
+                requirement_id,
+            )
+
+            before = {
+                "title": requirement["title"],
+                "description": requirement["description"],
+                "completion_criteria": (
+                    requirement["completion_criteria"]
+                ),
+                "status": requirement["status"],
+            }
+
+            changes = {
+                "title": title,
+                "description": description,
+                "completion_criteria": completion_criteria,
+                "status": status,
+            }
+
+            after = before.copy()
+
+            for key, value in changes.items():
+                if value is not None:
+                    after[key] = value
+
+            after = self._validate_requirement(
+                **after
+            )
+
+            if before == after:
+                return False
+
+            self.db.execute(
+                """
+                UPDATE project_requirements
+                SET title = ?,
+                    description = ?,
+                    completion_criteria = ?,
+                    status = ?,
+                    updated_at = ?
+                WHERE project_id = ?
+                    AND requirement_id = ?
+                """,
+                (
+                    after["title"],
+                    after["description"],
+                    after["completion_criteria"],
+                    after["status"],
+                    _now(),
+                    project_id,
+                    requirement_id,
+                ),
+            )
+
+            self._log(
+                project_id,
+                "requirement.updated",
+                {
+                    "requirement_id": requirement_id,
+                    "before": before,
+                    "after": after,
+                },
+            )
+
+        return True
 
     def list_events(self, project_id, *, limit=100):
         self._project(project_id)

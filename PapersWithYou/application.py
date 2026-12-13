@@ -720,6 +720,99 @@ class PapersWithYouApp:
                 project_id, family_id
             )
 
+    def update_project_details(
+        self,
+        project_id,
+        *,
+        name,
+        description,
+    ):
+        with DocumentRepository(
+            self._document_root()
+        ) as repo:
+            return ProjectRepository(
+                repo
+            ).update_project_details(
+                project_id,
+                name=name,
+                description=description,
+            )
+
+    def create_requirement(
+        self,
+        project_id,
+        title,
+        *,
+        description="",
+        completion_criteria="",
+    ):
+        with DocumentRepository(
+            self._document_root()
+        ) as repo:
+            return ProjectRepository(
+                repo
+            ).create_requirement(
+                project_id,
+                title,
+                description=description,
+                completion_criteria=completion_criteria,
+            )
+
+    def get_requirement(
+        self,
+        project_id,
+        requirement_id,
+    ):
+        with DocumentRepository(
+            self._document_root()
+        ) as repo:
+            return ProjectRepository(
+                repo
+            ).get_requirement(
+                project_id,
+                requirement_id,
+            )
+
+    def list_requirements(
+        self,
+        project_id,
+        *,
+        include_archived=False,
+    ):
+        with DocumentRepository(
+            self._document_root()
+        ) as repo:
+            return ProjectRepository(
+                repo
+            ).list_requirements(
+                project_id,
+                include_archived=include_archived,
+            )
+
+    def update_requirement(
+        self,
+        project_id,
+        requirement_id,
+        *,
+        title=None,
+        description=None,
+        completion_criteria=None,
+        status=None,
+    ):
+        with DocumentRepository(
+            self._document_root()
+        ) as repo:
+            return ProjectRepository(
+                repo
+            ).update_requirement(
+                project_id,
+                requirement_id,
+                title=title,
+                description=description,
+                completion_criteria=completion_criteria,
+                status=status,
+            )
+
     def list_project_events(self, project_id, *, limit=100):
         with DocumentRepository(self._document_root()) as repo:
             return ProjectRepository(repo).list_events(
