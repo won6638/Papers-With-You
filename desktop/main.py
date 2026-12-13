@@ -19,7 +19,7 @@ from PapersWithYou.application import PapersWithYouApp
 from PapersWithYou.documents.settings import get_library_root
 from desktop.document_browser import DocumentBrowser
 from desktop.collection_workspace import CollectionWorkspace
-
+from desktop.project_workspace import ProjectWorkspace
 
 def label(text, *, role=None, wrap=False):
     widget = QLabel(str(text))
@@ -173,7 +173,7 @@ class MainWindow(QMainWindow):
         self.nav_buttons = []
 
         for index, name in enumerate(
-            ("Overview", "My Library", "Settings")
+            ("Overview", "My Library", "My Projects", "Settings")
         ):
             button = QPushButton(name)
             button.setObjectName("NavButton")
@@ -227,7 +227,7 @@ class MainWindow(QMainWindow):
         refresh.clicked.connect(
             self.refresh_documents
         )
-        
+
         top.addWidget(refresh)
 
         self.import_button = QPushButton("PDF 가져오기")
@@ -303,6 +303,17 @@ class MainWindow(QMainWindow):
 
         library_page.addWidget(
             self.library_workspace, 1
+        )
+
+                # My Projects
+        projects_page = self._page("My Projects")
+
+        self.project_workspace = ProjectWorkspace(
+            self.backend
+        )
+
+        projects_page.addWidget(
+            self.project_workspace, 1
         )
 
         # Settings
@@ -436,6 +447,16 @@ class MainWindow(QMainWindow):
                 border-radius: 18px;
             }}
 
+            QDialog, QMessageBox, QInputDialog {{
+                background: {panel};
+                color: {text};
+            }}
+
+            QCheckBox {{
+                color: {text};
+                background: transparent;
+            }}
+
             QLabel {{
                 color: {text};
                 border: none;
@@ -468,11 +489,16 @@ class MainWindow(QMainWindow):
                 font-size: 12px;
             }}
 
-            QPushButton {{
+                        QPushButton {{
+                background: {panel};
                 color: {text};
                 border: 1px solid {border};
                 border-radius: 10px;
                 padding: 10px;
+            }}
+
+            QPushButton:hover {{
+                background: {hover};
             }}
 
             QPushButton#NavButton {{
@@ -613,6 +639,11 @@ class MainWindow(QMainWindow):
                 error=message,
             )
 
+            self.project_workspace.set_documents(
+                [],
+                error=message,
+            )
+
             self._render_rows(
                 self.recent_rows, []
             )
@@ -648,12 +679,16 @@ class MainWindow(QMainWindow):
             documents,
             truncated=(len(documents) == 1000),
         )
-                
+
+        self.project_workspace.set_documents(
+            documents
+        )
+
         self.statusBar().showMessage(
             f"문서 {len(documents)}개 조회 완료"
         )
-        
-    
+
+
     def choose_local_pdf(self):
         """Select and import one local PDF."""
 
