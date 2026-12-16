@@ -447,6 +447,30 @@ class MainWindow(QMainWindow):
                 border-radius: 18px;
             }}
 
+            QTabWidget::pane {{
+                background: {panel};
+                border: 1px solid {border};
+                border-radius: 8px;
+            }}
+
+            QTabBar::tab {{
+                background: {sidebar};
+                color: {muted};
+                border: 1px solid {border};
+                padding: 10px 18px;
+            }}
+
+            QTabBar::tab:selected {{
+                background: {panel};
+                color: {accent};
+                font-weight: 700;
+            }}
+
+            QTabBar::tab:hover {{
+                background: {hover};
+                color: {text};
+            }}
+
             QDialog, QMessageBox, QInputDialog {{
                 background: {panel};
                 color: {text};

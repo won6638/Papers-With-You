@@ -5,8 +5,11 @@ from PySide6.QtWidgets import (
     QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QFrame,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
-    QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QPushButton, QTabWidget, QTreeWidget, QTreeWidgetItem,
+    QVBoxLayout, QWidget,
 )
+
+from desktop.requirement_workspace import RequirementWorkspace
 
 MODE_LABELS = {"auto": "AUTO", "manual": "MANUAL", "pinned": "PINNED"}
 
@@ -40,11 +43,17 @@ class ProjectWorkspace(QWidget):
         body = QVBoxLayout(right)
         body.setSpacing(10)
 
-        self.title_label = QLabel("프로젝트를 선택해 줘.")
+        self.title_label = QLabel("프로젝트를 선택해 주세요.")
+        self.title_label.setTextFormat(
+            Qt.TextFormat.PlainText
+        )
         self.title_label.setObjectName("Section")
         body.addWidget(self.title_label)
 
         self.description_label = QLabel("")
+        self.description_label.setTextFormat(
+            Qt.TextFormat.PlainText
+        )
         self.description_label.setWordWrap(True)
         self.description_label.setObjectName("Muted")
         body.addWidget(self.description_label)
@@ -52,11 +61,21 @@ class ProjectWorkspace(QWidget):
         settings = QHBoxLayout()
         self.auto_checkbox = QCheckBox("새 문서 참조는 최신 버전 자동 선택")
         self.lifecycle_button = QPushButton("프로젝트 완료")
+        self.edit_project_button = QPushButton("프로젝트 정보 수정")
         settings.addWidget(self.auto_checkbox)
         settings.addStretch()
+        settings.addWidget(self.edit_project_button)
         settings.addWidget(self.lifecycle_button)
         body.addLayout(settings)
-
+                # Project workspace tabs.
+        self.project_tabs = QTabWidget()
+        documents_page = QWidget()
+        documents_layout = QVBoxLayout(documents_page)
+        documents_layout.setContentsMargins(0, 10, 0, 0)
+        self.project_tabs.addTab(
+            documents_page,
+            "Documents",
+        )
         self.document_tree = QTreeWidget()
         self.document_tree.setHeaderLabels(
             ["참조 문서", "버전", "모드", "상태"]
@@ -69,7 +88,7 @@ class ProjectWorkspace(QWidget):
             self.document_tree.header().setSectionResizeMode(
                 column, QHeaderView.ResizeMode.ResizeToContents
             )
-        body.addWidget(self.document_tree, 1)
+        documents_layout.addWidget(self.document_tree, 1)
 
         actions = QHBoxLayout()
         self.add_button = QPushButton("문서 연결")
@@ -82,8 +101,20 @@ class ProjectWorkspace(QWidget):
             self.unpin_button, self.remove_button,
         ):
             actions.addWidget(button)
-        body.addLayout(actions)
-
+        documents_layout.addLayout(actions)
+        # Requirement workspace.
+        self.requirement_workspace = RequirementWorkspace(
+            self.backend,
+            confirm=lambda title, message: self._confirm(
+                title,
+                message,
+            ),
+        )
+        self.project_tabs.addTab(
+            self.requirement_workspace,
+            "Requirements",
+        )
+        body.addWidget(self.project_tabs, 1)
         body.addWidget(QLabel("최근 프로젝트 변경 이력"))
         self.events_text = QPlainTextEdit()
         self.events_text.setReadOnly(True)
@@ -105,7 +136,17 @@ class ProjectWorkspace(QWidget):
         self.select_button.clicked.connect(self._select_version)
         self.pin_button.clicked.connect(self._pin_document)
         self.unpin_button.clicked.connect(self._unpin_document)
-        self.remove_button.clicked.connect(self._remove_document)
+        self.remove_button.clicked.connect(
+            self._remove_document
+        )
+
+        self.edit_project_button.clicked.connect(
+            self._edit_project
+        )
+
+        self.requirement_workspace.changed.connect(
+            self.refresh
+        )
         self._update_buttons()
 
     def set_documents(self, documents, *, error=None):
@@ -179,6 +220,9 @@ class ProjectWorkspace(QWidget):
         self.current_project = next(
             (p for p in self.projects if p["project_id"] == pid), None
         )
+        self.requirement_workspace.set_project(
+            self.current_project
+        )
         self.references = []
         self.document_tree.clear()
         self.events_text.clear()
@@ -229,6 +273,7 @@ class ProjectWorkspace(QWidget):
         active = bool(project and project["status"] == "active")
         ref = self.selected_reference()
         self.auto_checkbox.setEnabled(active)
+        self.edit_project_button.setEnabled(active)
         self.lifecycle_button.setEnabled(project is not None)
         self.lifecycle_button.setText(
             "프로젝트 다시 열기" if project and not active
@@ -281,6 +326,89 @@ class ProjectWorkspace(QWidget):
             == QMessageBox.StandardButton.Yes
         )
 
+
+    def _prompt_edit_project(self, project):
+        dialog = QDialog(self)
+
+        dialog.setWindowTitle("프로젝트 정보 수정")
+        dialog.resize(520, 300)
+
+        form = QFormLayout(dialog)
+
+        name = QLineEdit(project["name"])
+        name.setMaxLength(160)
+
+        description = QPlainTextEdit()
+        description.setPlainText(
+            project["description"]
+        )
+
+        form.addRow("프로젝트 이름", name)
+        form.addRow("목표 / 설명", description)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+
+        ok_button = buttons.button(
+            QDialogButtonBox.StandardButton.Ok
+        )
+        ok_button.setText("저장")
+
+        buttons.button(
+            QDialogButtonBox.StandardButton.Cancel
+        ).setText("취소")
+
+        name.textChanged.connect(
+            lambda text: ok_button.setEnabled(
+                bool(text.strip())
+            )
+        )
+
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+
+        form.addRow(buttons)
+
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+
+        return (
+            name.text().strip(),
+            description.toPlainText(),
+        )
+
+    def _edit_project(self):
+        project = self.current_project
+
+        if (
+            project is None
+            or project["status"] != "active"
+        ):
+            return
+
+        pid = project["project_id"]
+
+        values = self._prompt_edit_project(project)
+
+        if values is None:
+            return
+
+        try:
+            self.backend.update_project_details(
+                pid,
+                name=values[0],
+                description=values[1],
+            )
+
+            self.refresh(select_id=pid)
+
+        except Exception as error:
+            self._error(
+                "프로젝트 정보 수정 실패",
+                error,
+            )
 
     def _prompt_new_project(self):
         dialog = QDialog(self)
@@ -346,7 +474,7 @@ class ProjectWorkspace(QWidget):
                 if not self._confirm(
                     "프로젝트 완료",
                     "프로젝트를 완료하면 다시 열기 전까지 "
-                    "수정할 수 없습니다. 완료할까요?",
+                    "수정할 수 없습니다. 완료하시겠습니까?",
                 ):
                     return
                 self.backend.complete_project(pid)
