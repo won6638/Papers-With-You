@@ -332,7 +332,7 @@ class ProjectRequirementTests(unittest.TestCase):
             1,
         )
 
-    def test_v4_to_v5_migration(self):
+    def test_v4_to_v6_migration(self):
         legacy_root = (
             Path(self.temp.name) / "legacy"
         )
@@ -351,6 +351,9 @@ class ProjectRequirementTests(unittest.TestCase):
             sqlite3.connect(db_path)
         ) as db, db:
             db.execute(
+                "DROP TABLE requirement_documents"
+            )
+            db.execute(
                 "DROP TABLE project_requirements"
             )
             db.execute(
@@ -362,7 +365,7 @@ class ProjectRequirementTests(unittest.TestCase):
                 "PRAGMA user_version"
             ).fetchone()[0]
 
-            self.assertEqual(version, 5)
+            self.assertEqual(version, 6)
 
             projects = ProjectRepository(upgraded)
 

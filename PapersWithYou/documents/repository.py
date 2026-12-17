@@ -46,7 +46,7 @@ class DocumentRepository:
                 "PRAGMA user_version"
             ).fetchone()[0]
 
-            if version not in (0, 1, 2, 3, 4, 5):
+            if version not in (0, 1, 2, 3, 4, 5, 6):
                 raise ValueError(
                     f"Unsupported library DB version: {version}"
                 )
@@ -297,9 +297,68 @@ class DocumentRepository:
                     ON project_requirements(project_id, status)
                 """)
 
+
+                # Foundation-4B: Requirement document references.
+
+                self.conn.execute("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS
+                    idx_project_requirements_identity
+                    ON project_requirements(
+                        project_id,
+                        requirement_id
+                    )
+                """)
+
+                self.conn.execute("""
+                    CREATE TABLE IF NOT EXISTS
+                    requirement_documents (
+                        project_id TEXT NOT NULL,
+                        requirement_id TEXT NOT NULL,
+                        family_id TEXT NOT NULL,
+
+                        created_at TEXT NOT NULL,
+
+                        PRIMARY KEY (
+                            project_id,
+                            requirement_id,
+                            family_id
+                        ),
+
+                        FOREIGN KEY (
+                            project_id,
+                            requirement_id
+                        )
+                        REFERENCES project_requirements (
+                            project_id,
+                            requirement_id
+                        )
+                        ON DELETE RESTRICT,
+
+                        FOREIGN KEY (
+                            project_id,
+                            family_id
+                        )
+                        REFERENCES project_documents (
+                            project_id,
+                            family_id
+                        )
+                        ON DELETE RESTRICT
+                    )
+                """)
+
+                self.conn.execute("""
+                    CREATE INDEX IF NOT EXISTS
+                    idx_requirement_documents_project_family
+                    ON requirement_documents(
+                        project_id,
+                        family_id
+                    )
+                """)
+
                 self.conn.execute(
-                    "PRAGMA user_version = 5"
+                    "PRAGMA user_version = 6"
                 )
+
 
 
         except Exception:

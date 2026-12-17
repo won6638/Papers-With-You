@@ -344,20 +344,65 @@ class ProjectRepository:
             })
         return self.get_document_reference(project_id, family_id)
 
-    def remove_document(self, project_id, family_id):
-        """Remove a reference from one project only; never delete any PDF."""
+    def remove_document(
+        self,
+        project_id,
+        family_id,
+    ):
+        """Remove a project reference without deleting documents."""
+
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            self._project(project_id, writable=True)
-            self._link(project_id, family_id)
-            self.db.execute(
-                "DELETE FROM project_documents "
-                "WHERE project_id=? AND family_id=?",
-                (project_id, family_id),
+
+            self._project(
+                project_id,
+                writable=True,
             )
-            self._log(project_id, "project.document_removed", {
-                "family_id": family_id,
-            })
+
+            self._link(
+                project_id,
+                family_id,
+            )
+
+            used = self.db.execute(
+                """
+                SELECT COUNT(*)
+                FROM requirement_documents
+                WHERE project_id = ?
+                    AND family_id = ?
+                """,
+                (
+                    project_id,
+                    family_id,
+                ),
+            ).fetchone()[0]
+
+            if used > 0:
+                raise ValueError(
+                    f"이 문서는 {used}개의 요구사항에서 "
+                    "참조 중입니다. "
+                    "요구사항의 문서 연결을 먼저 해제해 주세요."
+                )
+
+            self.db.execute(
+                """
+                DELETE FROM project_documents
+                WHERE project_id = ?
+                    AND family_id = ?
+                """,
+                (
+                    project_id,
+                    family_id,
+                ),
+            )
+
+            self._log(
+                project_id,
+                "project.document_removed",
+                {
+                    "family_id": family_id,
+                },
+            )
 
     @staticmethod
     def _validate_requirement(
@@ -635,6 +680,217 @@ class ProjectRepository:
             )
 
         return True
+
+    def _writable_requirement(
+        self,
+        project_id,
+        requirement_id,
+    ):
+        """Validate project and requirement write access."""
+
+        self._project(
+            project_id,
+            writable=True,
+        )
+
+        requirement = self._requirement(
+            project_id,
+            requirement_id,
+        )
+
+        if requirement["status"] == "archived":
+            raise ValueError(
+                "보관된 요구사항은 수정할 수 없습니다. "
+                "요구사항을 먼저 복원해 주세요."
+            )
+
+        return requirement
+
+    def list_requirement_documents(
+        self,
+        project_id,
+        requirement_id,
+    ):
+        """Resolve the current document references of a requirement."""
+
+        with self.db:
+            # Use one consistent read transaction.
+            self.db.execute("BEGIN")
+
+            self._project(project_id)
+
+            self._requirement(
+                project_id,
+                requirement_id,
+            )
+
+            rows = self.db.execute(
+                """
+                SELECT
+                    pd.*,
+                    rd.created_at AS requirement_linked_at
+
+                FROM requirement_documents AS rd
+
+                JOIN project_documents AS pd
+                    ON pd.project_id = rd.project_id
+                    AND pd.family_id = rd.family_id
+
+                WHERE rd.project_id = ?
+                    AND rd.requirement_id = ?
+
+                ORDER BY rd.created_at, rd.family_id
+                """,
+                (
+                    project_id,
+                    requirement_id,
+                ),
+            ).fetchall()
+
+            results = []
+
+            for row in rows:
+                reference = self._resolved(
+                    dict(row)
+                )
+
+                results.append({
+                    **reference,
+                    "requirement_id": requirement_id,
+                    "linked_at": row[
+                        "requirement_linked_at"
+                    ],
+                })
+
+            return results
+
+    def remove_requirement_document(
+        self,
+        project_id,
+        requirement_id,
+        family_id,
+    ):
+        """Remove only a requirement's document reference."""
+
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+
+            self._writable_requirement(
+                project_id,
+                requirement_id,
+            )
+
+            cursor = self.db.execute(
+                """
+                DELETE FROM requirement_documents
+                WHERE project_id = ?
+                    AND requirement_id = ?
+                    AND family_id = ?
+                """,
+                (
+                    project_id,
+                    requirement_id,
+                    family_id,
+                ),
+            )
+
+            if cursor.rowcount != 1:
+                raise KeyError(
+                    "요구사항에 연결된 문서를 "
+                    "찾을 수 없습니다."
+                )
+
+            self._log(
+                project_id,
+                "requirement.document_removed",
+                {
+                    "requirement_id": requirement_id,
+                    "family_id": family_id,
+                },
+            )
+
+    def add_requirement_document(
+        self,
+        project_id,
+        requirement_id,
+        family_id,
+    ):
+        """Connect an existing project document reference."""
+
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+
+            self._writable_requirement(
+                project_id,
+                requirement_id,
+            )
+
+            link = self._link(
+                project_id,
+                family_id,
+            )
+
+            reference = self._resolved(link)
+
+            if reference["is_deleted"]:
+                raise ValueError(
+                    "삭제된 문서 버전은 연결할 수 없습니다."
+                )
+
+            existing = self.db.execute(
+                """
+                SELECT 1
+                FROM requirement_documents
+                WHERE project_id = ?
+                    AND requirement_id = ?
+                    AND family_id = ?
+                """,
+                (
+                    project_id,
+                    requirement_id,
+                    family_id,
+                ),
+            ).fetchone()
+
+            if existing is not None:
+                raise ValueError(
+                    "이미 연결된 문서입니다."
+                )
+
+            self.db.execute(
+                """
+                INSERT INTO requirement_documents (
+                    project_id,
+                    requirement_id,
+                    family_id,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    project_id,
+                    requirement_id,
+                    family_id,
+                    _now(),
+                ),
+            )
+
+            self._log(
+                project_id,
+                "requirement.document_added",
+                {
+                    "requirement_id": requirement_id,
+                    "family_id": family_id,
+                    "document_id": reference["document_id"],
+                    "version_number": reference["version_number"],
+                    "mode": reference["mode"],
+                },
+            )
+
+        return {
+            **reference,
+            "requirement_id": requirement_id,
+        }
 
     def list_events(self, project_id, *, limit=100):
         self._project(project_id)

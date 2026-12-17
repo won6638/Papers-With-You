@@ -246,7 +246,7 @@ class CollectionTests(unittest.TestCase):
             self.local.document_id,
         )
 
-    def test_v1_to_v5_migration_keeps_existing_documents(self):
+    def test_v1_to_v6_migration_keeps_existing_documents(self):
         old_root = Path(self.temp.name) / "old_library"
         old_root.mkdir()
 
@@ -285,7 +285,7 @@ class CollectionTests(unittest.TestCase):
                 "PRAGMA user_version"
             ).fetchone()[0]
 
-            self.assertEqual(version, 5)
+            self.assertEqual(version, 6)
 
             self.assertIsNotNone(
                 upgraded.get(self.paper.document_id)

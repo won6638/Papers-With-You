@@ -813,6 +813,56 @@ class PapersWithYouApp:
                 status=status,
             )
 
+    def add_requirement_document(
+        self,
+        project_id,
+        requirement_id,
+        family_id,
+    ):
+        with DocumentRepository(
+            self._document_root()
+        ) as repo:
+            return ProjectRepository(
+                repo
+            ).add_requirement_document(
+                project_id,
+                requirement_id,
+                family_id,
+            )
+
+    def list_requirement_documents(
+        self,
+        project_id,
+        requirement_id,
+    ):
+        with DocumentRepository(
+            self._document_root()
+        ) as repo:
+            return ProjectRepository(
+                repo
+            ).list_requirement_documents(
+                project_id,
+                requirement_id,
+            )
+
+    def remove_requirement_document(
+        self,
+        project_id,
+        requirement_id,
+        family_id,
+    ):
+        with DocumentRepository(
+            self._document_root()
+        ) as repo:
+            return ProjectRepository(
+                repo
+            ).remove_requirement_document(
+                project_id,
+                requirement_id,
+                family_id,
+            )
+
+
     def list_project_events(self, project_id, *, limit=100):
         with DocumentRepository(self._document_root()) as repo:
             return ProjectRepository(repo).list_events(
