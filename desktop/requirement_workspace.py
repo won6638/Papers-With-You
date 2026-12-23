@@ -44,6 +44,7 @@ class RequirementWorkspace(QWidget):
         self.requirements = []
         self._preferred_id = None
         self._load_failed = False
+        self._reference_load_failed = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -101,6 +102,77 @@ class RequirementWorkspace(QWidget):
         )
 
         root.addWidget(self.show_archived)
+        root.addWidget(QLabel("연결된 참조 문서"))
+        self.reference_tree = QTreeWidget()
+        self.reference_tree.setHeaderLabels([
+            "문서 제목",
+            "버전",
+            "참조 정책",
+            "상태",
+        ])
+
+        self.reference_tree.setRootIsDecorated(False)
+
+        self.reference_tree.header().setSectionResizeMode(
+            0,
+            QHeaderView.ResizeMode.Stretch,
+        )
+
+        for column in (1, 2, 3):
+            self.reference_tree.header().setSectionResizeMode(
+                column,
+                QHeaderView.ResizeMode.ResizeToContents,
+            )
+
+        root.addWidget(self.reference_tree, 2)
+
+        # Document reference actions.
+        reference_actions = QHBoxLayout()
+
+        self.reference_combo = QComboBox()
+
+        self.reference_combo.setPlaceholderText(
+            "연결할 프로젝트 문서를 선택해 주세요."
+        )
+
+        self.reference_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy
+            .AdjustToMinimumContentsLengthWithIcon
+        )
+
+        self.reference_combo.setMinimumContentsLength(16)
+
+        self.add_reference_button = QPushButton(
+            "문서 연결"
+        )
+
+        self.remove_reference_button = QPushButton(
+            "연결 해제"
+        )
+
+        reference_actions.addWidget(
+            self.reference_combo, 1
+        )
+
+        reference_actions.addWidget(
+            self.add_reference_button
+        )
+
+        reference_actions.addWidget(
+            self.remove_reference_button
+        )
+
+        root.addLayout(reference_actions)
+
+        self.reference_status = QLabel("")
+        self.reference_status.setObjectName("Muted")
+        self.reference_status.setWordWrap(True)
+
+        self.reference_status.setTextFormat(
+            Qt.TextFormat.PlainText
+        )
+
+        root.addWidget(self.reference_status)
 
         self.message_label = QLabel("")
         self.message_label.setObjectName("Muted")
@@ -134,6 +206,22 @@ class RequirementWorkspace(QWidget):
 
         self.restore_button.clicked.connect(
             self._restore_requirement
+        )
+
+        self.reference_tree.currentItemChanged.connect(
+            self._update_buttons
+        )
+
+        self.reference_combo.currentIndexChanged.connect(
+            self._update_buttons
+        )
+
+        self.add_reference_button.clicked.connect(
+            self._add_reference
+        )
+
+        self.remove_reference_button.clicked.connect(
+            self._remove_reference
         )
 
         self._update_buttons()
@@ -269,8 +357,142 @@ class RequirementWorkspace(QWidget):
                     or "등록된 완료 기준이 없습니다.",
                 ])
             )
-
+        self._reload_reference_documents()
         self._update_buttons()
+
+    def _reference_title(self, document_id):
+        document = self.backend.get_document(
+            document_id,
+            include_deleted=True,
+        )
+
+        if document is None:
+            return "문서 정보 없음"
+
+        metadata = document.get("metadata") or {}
+
+        return metadata.get("title") or "제목 없음"
+
+    def _reload_reference_documents(self):
+        req = self.selected_requirement()
+        pid = self.current_project_id()
+
+        self._reference_load_failed = False
+
+        self.reference_tree.blockSignals(True)
+        self.reference_combo.blockSignals(True)
+
+        self.reference_tree.clear()
+        self.reference_combo.clear()
+        self.reference_status.clear()
+
+        try:
+            if req is None or pid is None:
+                return
+
+            rid = req["requirement_id"]
+
+            references = (
+                self.backend.list_requirement_documents(
+                    pid,
+                    rid,
+                )
+            )
+
+            linked_families = {
+                ref["family_id"]
+                for ref in references
+            }
+
+            for ref in references:
+                title = self._reference_title(
+                    ref["document_id"]
+                )
+
+                state = (
+                    "삭제됨"
+                    if ref["is_deleted"]
+                    else "사용 가능"
+                )
+
+                item = QTreeWidgetItem([
+                    title,
+                    f"v{ref['version_number']}",
+                    ref["mode"].upper(),
+                    state,
+                ])
+
+                item.setData(
+                    0,
+                    Qt.ItemDataRole.UserRole,
+                    ref["family_id"],
+                )
+
+                self.reference_tree.addTopLevelItem(item)
+
+            if references:
+                self.reference_tree.setCurrentItem(
+                    self.reference_tree.topLevelItem(0)
+                )
+
+            message = f"연결된 참조 문서 {len(references)}개"
+
+            # Only active requirements may receive new links.
+            if (
+                self._is_active()
+                and req["status"] != "archived"
+            ):
+                project_references = (
+                    self.backend
+                    .list_project_document_references(pid)
+                )
+
+                for ref in project_references:
+                    family_id = ref["family_id"]
+
+                    if family_id in linked_families:
+                        continue
+
+                    if ref["is_deleted"]:
+                        continue
+
+                    title = self._reference_title(
+                        ref["document_id"]
+                    )
+
+                    label = (
+                        f"{title} · "
+                        f"v{ref['version_number']} · "
+                        f"{ref['mode'].upper()}"
+                    )
+
+                    self.reference_combo.addItem(
+                        label,
+                        family_id,
+                    )
+
+                if self.reference_combo.count() == 0:
+                    message += (
+                        " / 연결할 수 있는 프로젝트 문서가 없습니다."
+                    )
+                else:
+                    self.reference_combo.setCurrentIndex(0)
+
+            self.reference_status.setText(message)
+
+        except Exception as error:
+            self._reference_load_failed = True
+
+            self.reference_tree.clear()
+            self.reference_combo.clear()
+
+            self.reference_status.setText(
+                f"참조 문서를 불러오지 못했습니다: {error}"
+            )
+
+        finally:
+            self.reference_tree.blockSignals(False)
+            self.reference_combo.blockSignals(False)
 
     def _is_active(self):
         return bool(
@@ -279,7 +501,17 @@ class RequirementWorkspace(QWidget):
             and not self._load_failed
         )
 
-    def _update_buttons(self):
+    def _can_edit_references(self):
+        req = self.selected_requirement()
+
+        return bool(
+            self._is_active()
+            and req is not None
+            and req["status"] != "archived"
+            and not self._reference_load_failed
+        )
+
+    def _update_buttons(self, *_):
         active = self._is_active()
         req = self.selected_requirement()
 
@@ -299,6 +531,30 @@ class RequirementWorkspace(QWidget):
 
         self.restore_button.setEnabled(
             active and archived
+        )
+
+        can_edit = self._can_edit_references()
+
+        has_candidate = (
+            self.reference_combo.currentData()
+            is not None
+        )
+
+        has_reference = (
+            self.reference_tree.currentItem()
+            is not None
+        )
+
+        self.reference_combo.setEnabled(
+            can_edit and self.reference_combo.count() > 0
+        )
+
+        self.add_reference_button.setEnabled(
+            can_edit and has_candidate
+        )
+
+        self.remove_reference_button.setEnabled(
+            can_edit and has_reference
         )
 
     def _error(self, title, error):
@@ -552,5 +808,80 @@ class RequirementWorkspace(QWidget):
         except Exception as error:
             self._error(
                 "요구사항 복원 실패",
+                error,
+            )
+
+    def _add_reference(self):
+        if not self._can_edit_references():
+            return
+
+        req = self.selected_requirement()
+        pid = self.current_project_id()
+
+        family_id = self.reference_combo.currentData()
+
+        if family_id is None:
+            return
+
+        rid = req["requirement_id"]
+
+        try:
+            self.backend.add_requirement_document(
+                pid,
+                rid,
+                family_id,
+            )
+
+            self._preferred_id = rid
+            self.changed.emit()
+
+        except Exception as error:
+            self._error(
+                "참조 문서 연결 실패",
+                error,
+            )
+
+    def _remove_reference(self):
+        if not self._can_edit_references():
+            return
+
+        req = self.selected_requirement()
+        pid = self.current_project_id()
+
+        item = self.reference_tree.currentItem()
+
+        if item is None:
+            return
+
+        family_id = item.data(
+            0,
+            Qt.ItemDataRole.UserRole,
+        )
+
+        if family_id is None:
+            return
+
+        rid = req["requirement_id"]
+
+        if not self.confirm(
+            "참조 문서 연결 해제",
+            "선택한 문서와 요구사항의 연결을 해제하시겠습니까?\n"
+            "원본 PDF와 프로젝트 문서 참조는 유지됩니다.",
+        ):
+            return
+
+        try:
+            self.backend.remove_requirement_document(
+                pid,
+                rid,
+                family_id,
+            )
+
+            self._preferred_id = rid
+            self.changed.emit()
+
+        except Exception as error:
+            self._error(
+                "참조 문서 연결 해제 실패",
                 error,
             )
