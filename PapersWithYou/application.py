@@ -14,6 +14,7 @@ from .net import Client, file_lock
 from .service import collect
 from .store import Run, Store
 from .documents.repository import DocumentRepository
+from .documents.pdf_text import extract_pdf_pages
 from .projects.repository import ProjectRepository
 from .documents.settings import get_library_root
 
@@ -440,6 +441,55 @@ class PapersWithYouApp:
                 return None
 
             return document.to_dict()
+
+    def extract_document_text(self, document_id):
+        """Extract one version without saving the result."""
+
+        if (
+            not isinstance(document_id, str)
+            or not document_id.strip()
+        ):
+            raise ValueError(
+                "문서 ID를 입력해 주세요."
+            )
+
+        root = self._document_root()
+
+        if not (root / "library.sqlite3").is_file():
+            raise FileNotFoundError(
+                "문서 라이브러리를 찾을 수 없습니다."
+            )
+
+        with DocumentRepository(root) as repo:
+            document = repo.get(document_id)
+
+            if document is None:
+                raise KeyError(
+                    "문서를 찾을 수 없거나 삭제된 문서입니다."
+                )
+
+            version = repo.get_version_info(
+                document_id
+            )
+
+            if version is None:
+                raise RuntimeError(
+                    "문서 버전 정보가 없습니다."
+                )
+
+        pages = extract_pdf_pages(
+            root,
+            document,
+        )
+
+        return {
+            "document_id": document_id,
+            "family_id": version["family_id"],
+            "version_number": version["version_number"],
+            "sha256": document.file.sha256,
+            "page_count": len(pages),
+            "pages": pages,
+        }
 
     def update_document_metadata(
         self,
