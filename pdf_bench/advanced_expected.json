@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "page": 1,
+      "case": "tower",
+      "glyphs": "2322",
+      "tex": "2^{3^{2^{2}}}"
+    },
+    {
+      "page": 2,
+      "case": "log2",
+      "glyphs": "log28",
+      "tex": "\\log_{2}8"
+    },
+    {
+      "page": 3,
+      "case": "log8",
+      "glyphs": "log82",
+      "tex": "\\log_{8}2"
+    },
+    {
+      "page": 4,
+      "case": "sum",
+      "glyphs": "∑ni=1i",
+      "tex": "\\sum_{i=1}^{n} i"
+    },
+    {
+      "page": 5,
+      "case": "forward",
+      "glyphs": "∫10xdx",
+      "tex": "\\int_0^1 x\\,dx"
+    },
+    {
+      "page": 6,
+      "case": "reverse",
+      "glyphs": "∫01xdx",
+      "tex": "\\int_1^0 x\\,dx"
+    },
+    {
+      "page": 7,
+      "case": "sequence",
+      "glyphs": "an+1=2an",
+      "tex": "a_{n+1}=2a_n"
+    },
+    {
+      "page": 8,
+      "case": "spaces",
+      "code": "if ready:\n    run()\n    save()"
+    },
+    {
+      "page": 9,
+      "case": "offset",
+      "code": "if ready:\n    run()\n    save()"
+    },
+    {
+      "page": 10,
+      "case": "mixed",
+      "code": "if ready:\n    run()\n    save()"
+    },
+    {
+      "page": 11,
+      "case": "outside",
+      "code": "if ready:\n    run()\nsave()"
+    },
+    {
+      "page": 12,
+      "case": "image",
+      "code": "if ready:\n    run()\n    save()"
+    },
+    {
+      "page": 13,
+      "case": "less_equal",
+      "code": "if (x <= 10) accept();"
+    },
+    {
+      "page": 14,
+      "case": "less",
+      "code": "if (x < 10) accept();"
+    }
+  ]
+}
