@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "page": 1,
+      "case": "bilingual",
+      "anchors": [
+        "응답 시간은 20밀리초 이하여야 합니다.",
+        "Response time must not exceed 20 ms."
+      ],
+      "facts": {
+        "operator": "<=",
+        "limit_ms": 20
+      }
+    },
+    {
+      "page": 2,
+      "case": "scripts",
+      "anchors": ["105", "x"],
+      "facts": {
+        "expressions": ["105", "10^5", "x_2"]
+      }
+    },
+    {
+      "page": 3,
+      "case": "fraction",
+      "anchors": ["y =", "x + 1", "2"],
+      "facts": {
+        "equation": "y = (x + 1) / 2"
+      }
+    },
+    {
+      "page": 4,
+      "case": "table",
+      "anchors": ["Staff", "A", "B", "150", "137"],
+      "facts": {
+        "header": "Staff",
+        "colspan": 2,
+        "rows": [
+          ["A", 150],
+          ["B", 137]
+        ]
+      }
+    },
+    {
+      "page": 5,
+      "case": "columns",
+      "anchors": [
+        "L1. Prepare",
+        "L2. Start",
+        "R1. Measure",
+        "R2. Stop"
+      ],
+      "facts": {
+        "reading_order": ["L1", "L2", "R1", "R2"]
+      }
+    },
+    {
+      "page": 6,
+      "case": "chart",
+      "anchors": ["Figure 1. Response times"],
+      "facts": {
+        "left": "blue",
+        "right": "red",
+        "taller": "red"
+      }
+    },
+    {
+      "page": 7,
+      "case": "scan",
+      "anchors": [],
+      "facts": {
+        "body": "Limit: 20 ms"
+      }
+    },
+    {
+      "page": 8,
+      "case": "scan_footer",
+      "anchors": ["- 8 -"],
+      "facts": {
+        "body": "Limit: 20 ms",
+        "footer": "- 8 -"
+      }
+    },
+    {
+      "page": 9,
+      "case": "footnote",
+      "anchors": [
+        "Group A: 150",
+        "Group B: 137 *",
+        "* Exclude group B from the total."
+      ],
+      "facts": {
+        "excluded": "B",
+        "total": 150
+      }
+    },
+    {
+      "page": 10,
+      "case": "blank",
+      "anchors": [],
+      "facts": {
+        "blank": true
+      }
+    }
+  ]
+}
