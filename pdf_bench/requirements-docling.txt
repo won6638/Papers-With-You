@@ -1,0 +1,5 @@
+docling[rapidocr]==2.159.2
+docling-core==2.110.0
+docling-parse==7.29.1
+rapidocr==3.10.1
+psutil==7.2.2
