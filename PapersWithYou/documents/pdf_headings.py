@@ -613,21 +613,33 @@ def propose_headings(pages, styles):
     return rows
 
 def preview_outline(result, sections=None):
+    # 사용자가 직접 지정한 목차를 최우선으로 적용한다.
+    if sections is not None:
+        return PdfOutline.from_extraction(
+            result,
+            sections,
+        )
+
     bookmarks = result.get("bookmarks")
 
     if (
-        sections is None
-        and bookmarks is not None
-        and not bookmarks["sections"]
+        bookmarks is not None
         and not bookmarks["issues"]
     ):
-        sections = [
-            Section(**s)
-            for s in result.get(
-                "heading_candidates",
-                (),
-            )
-        ]
+        if "heading_merge" in result:
+            sections = [
+                Section(**s)
+                for s in result["heading_merge"]["sections"]
+            ]
+
+        elif not bookmarks["sections"]:
+            sections = [
+                Section(**s)
+                for s in result.get(
+                    "heading_candidates",
+                    (),
+                )
+            ]
 
     return PdfOutline.from_extraction(
         result,

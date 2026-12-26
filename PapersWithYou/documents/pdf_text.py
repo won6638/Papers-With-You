@@ -14,6 +14,7 @@ from .pdf_headings import (
     propose_headings,
     analyze_heading_page,
 )
+from .pdf_heading_merge import merge_headings
 
 def inspect_page_text(text: str) -> list[str]:
     """Detect preliminary text extraction issues."""
@@ -132,7 +133,6 @@ def extract_pdf_content(
         use_rules = (
             infer_headings
             and bookmarks is not None
-            and not bookmarks["sections"]
             and not bookmarks["issues"]
         )
 
@@ -188,11 +188,23 @@ def extract_pdf_content(
             result["bookmarks"] = bookmarks
 
         if use_rules:
-            result["heading_candidates"] = (
-                propose_headings(
-                    heading_pages,
-                    styles,
-                )
+            candidates = propose_headings(
+                heading_pages,
+                styles,
             )
+
+            if bookmarks["sections"]:
+                result["heading_merge"] = (
+                    merge_headings(
+                        bookmarks["sections"],
+                        candidates,
+                        len(pages),
+                    )
+                )
+
+            else:
+                result["heading_candidates"] = (
+                    candidates
+                )
 
     return result

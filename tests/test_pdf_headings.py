@@ -265,6 +265,78 @@ class HeadingApiTests(unittest.TestCase):
             self.path
         )["document_id"]
 
+    def test_merged_heading_preview(self):
+        doc_id = self.register(True)
+
+        candidates = guess(
+            "1 원본 목차\n"
+            "1.1 Analysis",
+            marked=["1 원본 목차"],
+        )
+
+        with patch(
+            "PapersWithYou.documents.pdf_text.propose_headings",
+            return_value=candidates,
+        ):
+            result = self.app.extract_document_text(
+                doc_id,
+                infer_headings=True,
+            )
+
+        self.assertIn(
+            "heading_merge",
+            result,
+        )
+
+        outline = preview_outline(result)
+
+        self.assertEqual(
+            len(outline.sections),
+            2,
+        )
+
+        self.assertEqual(
+            outline.sections[0].title,
+            "원본 목차",
+        )
+
+        self.assertEqual(
+            outline.sections[1].parent_id,
+            outline.sections[0].node_id,
+        )
+
+        self.assertEqual(
+            len(result["bookmarks"]["sections"]),
+            1,
+        )
+
+    def test_manual_overrides_merged_heading(self):
+        doc_id = self.register(True)
+
+        result = self.app.extract_document_text(
+            doc_id,
+            infer_headings=True,
+        )
+
+        manual = (
+            Section(
+                "manual-1",
+                "사용자 지정 목차",
+                1,
+                1,
+            ),
+        )
+
+        self.assertEqual(
+            preview_outline(result, manual).sections,
+            manual,
+        )
+
+        self.assertEqual(
+            preview_outline(result, ()).sections,
+            (),
+        )
+
     def test_bookmark_priority(self):
         result = self.app.extract_document_text(
             self.register(True),
