@@ -14,7 +14,7 @@ from .net import Client, file_lock
 from .service import collect
 from .store import Run, Store
 from .documents.repository import DocumentRepository
-from .documents.pdf_text import extract_pdf_pages
+from .documents.pdf_text import extract_pdf_content
 from .projects.repository import ProjectRepository
 from .documents.settings import get_library_root
 
@@ -442,7 +442,12 @@ class PapersWithYouApp:
 
             return document.to_dict()
 
-    def extract_document_text(self, document_id):
+    def extract_document_text(
+        self,
+        document_id,
+        *,
+        include_bookmarks=False,
+    ):
         """Extract one version without saving the result."""
 
         if (
@@ -477,9 +482,10 @@ class PapersWithYouApp:
                     "문서 버전 정보가 없습니다."
                 )
 
-        pages = extract_pdf_pages(
+        content = extract_pdf_content(
             root,
             document,
+            include_bookmarks=include_bookmarks,
         )
 
         return {
@@ -487,8 +493,7 @@ class PapersWithYouApp:
             "family_id": version["family_id"],
             "version_number": version["version_number"],
             "sha256": document.file.sha256,
-            "page_count": len(pages),
-            "pages": pages,
+            **content,
         }
 
     def update_document_metadata(

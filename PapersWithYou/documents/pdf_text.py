@@ -9,7 +9,7 @@ import unicodedata
 import pypdf
 
 from .model import Document
-
+from .pdf_bookmarks import read_bookmarks
 
 def inspect_page_text(text: str) -> list[str]:
     """Detect preliminary text extraction issues."""
@@ -52,7 +52,18 @@ def extract_pdf_pages(
     root: Path,
     document: Document,
 ) -> list[dict]:
-    """Extract text and preliminary issues from a PDF."""
+    return extract_pdf_content(
+        root,
+        document,
+    )["pages"]
+
+
+def extract_pdf_content(
+    root: Path,
+    document: Document,
+    *,
+    include_bookmarks=False,
+) -> dict:
 
     record = document.file
 
@@ -135,4 +146,12 @@ def extract_pdf_pages(
                 ),
             })
 
-    return pages
+            result = {
+            "page_count": len(pages),
+            "pages": pages,
+        }
+
+        if include_bookmarks:
+            result["bookmarks"] = read_bookmarks(reader)
+
+    return result

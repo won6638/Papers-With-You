@@ -46,8 +46,16 @@ class PdfOutline:
     sections: tuple[Section, ...] = ()
 
     @classmethod
-    def from_extraction(cls, result, sections=()):
-        """extract_document_text()의 반환값을 읽는다."""
+    def from_extraction(cls, result, sections=None):
+        """직접 지정한 목차가 있으면 자동 목차보다 우선한다."""
+
+        if sections is None:
+            bookmarks = result.get("bookmarks", {})
+
+            sections = [
+                Section(**s)
+                for s in bookmarks.get("sections", ())
+            ]
 
         pages = tuple(
             PageInfo(
