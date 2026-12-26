@@ -14,6 +14,7 @@ from PapersWithYou.documents.outline import (
 from PapersWithYou.documents.pdf_headings import (
     preview_outline,
     propose_headings,
+    styled_text,
 )
 
 
@@ -109,6 +110,123 @@ class HeadingTests(unittest.TestCase):
         self.assertEqual(
             guess("", "- 2 -"),
             [],
+        )
+
+    def test_split_capitals(self):
+        rows = guess(
+            "1 I NTRODUCTION\n"
+            "2 R ELATED WORK\n"
+            "3 A MODEL\n"
+            "Acknowledgements"
+        )
+
+        self.assertEqual(
+            [r["title"] for r in rows],
+            [
+                "1 INTRODUCTION",
+                "2 RELATED WORK",
+                "Acknowledgements",
+            ],
+        )
+
+    def test_unit_is_not_a_heading(self):
+        rows = guess(
+            "1 Methods\n10 ms\n1.1 Analysis",
+            marked=["10 ms"],
+        )
+
+        self.assertEqual(
+            [r["title"] for r in rows],
+            [
+                "1 Methods",
+                "1.1 Analysis",
+            ],
+        )
+
+        self.assertEqual(
+            rows[1]["parent_id"],
+            rows[0]["node_id"],
+        )
+
+    def test_abstract_prefix(self):
+        rows = guess(
+            "Abstract: " + "text " * 30,
+            "Abstract: example",
+        )
+
+        self.assertEqual(
+            [r["title"] for r in rows],
+            ["Abstract"],
+        )
+
+    def test_inline_requires_separate_style(self):
+        text = (
+            "1 Methods\n"
+            "1.1 Analysis\n"
+            "1.1.1 Encoder. "
+            + "body " * 30
+        )
+
+        self.assertEqual(
+            len(guess(text)),
+            2,
+        )
+
+        rows = guess(
+            text,
+            marked=["1.1.1 Encoder."],
+        )
+
+        self.assertEqual(
+            rows[-1]["title"],
+            "1.1.1 Encoder",
+        )
+
+        self.assertEqual(
+            rows[-1]["parent_id"],
+            rows[1]["node_id"],
+        )
+
+    def test_distinct_subsection_font(self):
+        class Page:
+
+            def extract_text(self, visitor_text):
+                matrix = [
+                    1, 0, 0,
+                    1, 0, 0,
+                ]
+
+                parts = [
+                    ("Body text " * 20, "/Regular", 10),
+                    ("1.1 Encoder", "/Medium", 10),
+                    ("1.2 Decoder", "/Regular", 10),
+                    ("1.3 Small", "/Medium", 8),
+                    ("2 Install Python", "/Medium", 10),
+                ]
+
+                for text, font, pt in parts:
+                    visitor_text(
+                        text,
+                        matrix,
+                        matrix,
+                        {"/BaseFont": font},
+                        pt,
+                    )
+
+                return "\n".join(
+                    part[0] for part in parts
+                )
+
+        text, marked = styled_text(Page())
+
+        self.assertEqual(
+            marked,
+            {"1.1 Encoder"},
+        )
+
+        self.assertIn(
+            "1.3 Small",
+            text,
         )
 
 
