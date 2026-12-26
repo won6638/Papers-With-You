@@ -136,10 +136,267 @@ def _parse_heading(line, marked, page_number):
 def _clean(text):
     return " ".join(text.split())
 
+def _add_run(runs, small_caps, text, cm, tm, name, pt):
+    # 수평 텍스트만 사용한다.
+    # 좌표를 확신할 수 없으면 연결을 끊는다.
+    raw = text.strip("\r\n")
+
+    if (
+        not name
+        or pt <= 0
+        or len(raw) > 90
+        or len(raw.splitlines()) != 1
+        or cm[1]
+        or cm[2]
+        or tm[1]
+        or tm[2]
+        or min(cm[0], cm[3], tm[0], tm[3]) <= 0
+    ):
+        runs.append(None)
+        return
+
+    x = tm[4] * cm[0] + cm[4]
+    y = tm[5] * cm[3] + cm[5]
+
+    prev = runs[-1] if runs else None
+
+    if (
+        prev
+        and prev[1] == name
+        and abs(prev[4] - y) < 0.5
+    ):
+        old, _, size, left, _ = prev
+
+        if len(old) + len(raw) > 90:
+            runs[-1] = None
+            return
+
+        # 작은 대문자로 표현된 분리된 낱말을 기록한다.
+        if (
+            pt < 0.9 * size
+            and re.search(r"\b[A-Z]$", old)
+            and re.fullmatch(r" [A-Z]{3,}", raw)
+        ):
+            small_caps.add(old[-1] + raw)
+
+        runs[-1] = (
+            old + raw,
+            name,
+            max(size, pt),
+            left,
+            y,
+        )
+
+    else:
+        runs.append((
+            raw,
+            name,
+            pt,
+            x,
+            y,
+        ))
+
+def _wrapped_marks(runs, text, marked, body):
+    lines = [
+        _clean(s)
+        for s in text.splitlines()
+    ]
+
+    pairs = Counter(
+        zip(lines, lines[1:])
+    )
+
+    for first, second in zip(
+        runs,
+        runs[1:],
+    ):
+        if not first or not second:
+            continue
+
+        a, font, size, x, y = first
+        b, other, pt, x2, y2 = second
+
+        a = _clean(a)
+        b = _clean(b)
+
+        match = NUMBER.fullmatch(a)
+
+        if (
+            not match
+            or not b
+            or match[2] in UNITS
+            or pairs[a, b] != 1
+        ):
+            continue
+
+        if a not in marked and not (
+            body > 0
+            and size >= body * 1.10
+        ):
+            continue
+
+        if (
+            font != other
+            or abs(size - pt) > 0.3
+        ):
+            continue
+
+        # 수직 간격 검사
+        if not (
+            0.8 * size <= y - y2 <= 1.6 * size
+        ):
+            continue
+
+        # 들여쓰기 및 다른 단으로의 이동 검사
+        if not (
+            0.6 * size <= x2 - x <= 4 * size
+        ):
+            continue
+
+        if (
+            len(a) + len(b) + 1 > 90
+            or match[2].casefold() in KNOWN
+            or not match[2][0].isalpha()
+            or RUN_IN.match(a)
+            or re.match(
+                r"(?i)(figure|table|fig\.)\s+\d",
+                b,
+            )
+            or a.endswith(
+                (".", "!", "?", "。", "-")
+            )
+            or not b[0].isalpha()
+            or b.endswith(
+                (".", "!", "?", "。", ":")
+            )
+            or b.casefold() in KNOWN
+            or NUMBER.fullmatch(b)
+            or LEADER.search(a)
+            or LEADER.search(b)
+            or "\ufffd" in a + b
+        ):
+            continue
+
+        yield a, b
+
+def _repair_spaces(line, words, small_caps):
+    def merge(match):
+        left, right = match.groups()
+
+        joined = left + right
+
+        if len(left) == 1 and joined in words:
+            return joined
+
+        if left.title() + right.title() in words:
+            return joined
+
+        if (
+            left not in {"A", "I"}
+            and match[0] in small_caps
+        ):
+            return joined
+
+        return match[0]
+
+    def hyphen(match):
+        joined = match[0].replace(" ", "")
+
+        return (
+            joined
+            if joined.lower() in words
+            else match[0]
+        )
+
+    line = re.sub(
+        r"\b([A-Z]+) ([A-Z]{2,})\b",
+        merge,
+        line,
+    )
+
+    return re.sub(
+        r"\b[A-Z]+ -[A-Z]+\b",
+        hyphen,
+        line,
+    )
+
+def _heading_view(text, marked, wraps, small_caps):
+    if not wraps and not marked:
+        return text
+
+    words = set(
+        re.findall(
+            r"\b[A-Za-z]{3,}\b",
+            text,
+        )
+    )
+
+    words.update(
+        w.upper()
+        for w in list(words)
+    )
+
+    words.update(
+        re.findall(
+            r"\b[a-z]+-[a-z]+\b",
+            text.lower(),
+        )
+    )
+
+    lines = [
+        _clean(s)
+        for s in text.splitlines()
+    ]
+
+    view = []
+    changed = False
+    i = 0
+
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+
+        wrapped = (
+            i < len(lines)
+            and (line, lines[i]) in wraps
+        )
+
+        if wrapped:
+            line += " " + lines[i]
+            i += 1
+
+        if wrapped or line in marked:
+            fixed = _repair_spaces(
+                line,
+                words,
+                small_caps if wrapped else (),
+            )
+
+            if wrapped or fixed != line:
+                changed = True
+                marked.add(fixed)
+                line = fixed
+
+        view.append(line)
+
+    return (
+        "\n".join(view)
+        if changed
+        else text
+    )
+
 def styled_text(page):
+    text, marked, _ = analyze_heading_page(page)
+
+    return text, marked
+
+
+def analyze_heading_page(page):
     sizes = Counter()
     fonts = Counter()
     parts = []
+    runs = []
+    small_caps = set()
 
     def collect(text, cm, tm, font, size):
         if not text.strip():
@@ -158,6 +415,16 @@ def styled_text(page):
         name = str(
             (font or {}).get("/BaseFont", "")
         ).lower()
+
+        _add_run(
+            runs,
+            small_caps,
+            text,
+            cm,
+            tm,
+            name,
+            pt,
+        )
 
         if pt > 0:
             sizes[pt] += len(text.strip())
@@ -216,7 +483,23 @@ def styled_text(page):
         if "bold" in name or large or distinct:
             marked.add(line)
 
-    return text, marked
+    wraps = set(
+        _wrapped_marks(
+            runs,
+            text,
+            marked,
+            body,
+        )
+    )
+
+    view = _heading_view(
+        text,
+        marked,
+        wraps,
+        small_caps,
+    )
+
+    return text, marked, view
 
 def _lines(page):
     return [

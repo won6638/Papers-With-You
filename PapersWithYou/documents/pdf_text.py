@@ -12,7 +12,7 @@ from .model import Document
 from .pdf_bookmarks import read_bookmarks
 from .pdf_headings import (
     propose_headings,
-    styled_text,
+    analyze_heading_page,
 )
 
 def inspect_page_text(text: str) -> list[str]:
@@ -137,6 +137,7 @@ def extract_pdf_content(
         )
 
         styles = []
+        heading_pages = []
 
         for number, page in enumerate(
             reader.pages,
@@ -144,7 +145,15 @@ def extract_pdf_content(
         ):
             try:
                 if use_rules:
-                    text, marked = styled_text(page)
+                    text, marked, view = (
+                        analyze_heading_page(page)
+                    )
+
+                    heading_pages.append({
+                        "page_number": number,
+                        "text": view,
+                    })
+
                     styles.append(marked)
 
                 else:
@@ -181,7 +190,7 @@ def extract_pdf_content(
         if use_rules:
             result["heading_candidates"] = (
                 propose_headings(
-                    pages,
+                    heading_pages,
                     styles,
                 )
             )
