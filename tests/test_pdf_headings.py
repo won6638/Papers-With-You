@@ -1,0 +1,300 @@
+import tempfile
+import unittest
+
+from pathlib import Path
+from unittest.mock import patch
+
+from pypdf import PdfWriter
+
+from PapersWithYou.application import PapersWithYouApp
+from PapersWithYou.documents.outline import (
+    PdfOutline,
+    Section,
+)
+from PapersWithYou.documents.pdf_headings import (
+    preview_outline,
+    propose_headings,
+)
+
+
+def guess(*texts, marked=()):
+    pages = [
+        {
+            "page_number": i,
+            "text": text,
+        }
+        for i, text in enumerate(texts, 1)
+    ]
+
+    return propose_headings(
+        pages,
+        [set(marked)] * len(pages),
+    )
+
+
+class HeadingTests(unittest.TestCase):
+
+    def test_hierarchy(self):
+        rows = guess(
+            "1 Methods\n1.1 Encoder",
+            "1.1.1 Attention\n2 Results",
+            "References",
+            marked=[
+                "1.1 Encoder",
+                "1.1.1 Attention",
+            ],
+        )
+
+        self.assertEqual(
+            [r["parent_id"] for r in rows],
+            [
+                None,
+                "guess-1",
+                "guess-2",
+                None,
+                None,
+            ],
+        )
+
+        self.assertEqual(
+            [r["end_page"] for r in rows],
+            [2, 2, 2, 3, 3],
+        )
+
+    def test_korean_and_roman(self):
+        rows = guess(
+            "초록\nI. 서론\nII. 연구 방법\n참고문헌"
+        )
+
+        self.assertEqual(len(rows), 4)
+
+    def test_body_and_lists(self):
+        self.assertEqual(
+            guess(
+                "1 Install Python\n"
+                "2 Load data\n"
+                "2026 Report\n"
+                "Figure 1. Results\n"
+                "Results are preliminary."
+            ),
+            [],
+        )
+
+    def test_toc(self):
+        rows = guess(
+            "목차\n1 서론\n2 결론",
+            "1 서론 .... 2\n2 결론 .... 4",
+        )
+
+        self.assertEqual(rows, [])
+
+    def test_repeated_edges(self):
+        rows = guess(
+            *[
+                f"Introduction\nBody {n}\nResults"
+                for n in range(3)
+            ]
+        )
+
+        self.assertEqual(rows, [])
+
+    def test_no_false_parent(self):
+        rows = guess(
+            "1 Methods\n2 Results\n1.1 Analysis"
+        )
+
+        self.assertEqual(len(rows), 2)
+
+    def test_blank_page(self):
+        self.assertEqual(
+            guess("", "- 2 -"),
+            [],
+        )
+
+
+class HeadingApiTests(unittest.TestCase):
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+
+        root = Path(temp.name).resolve()
+
+        self.app = PapersWithYouApp(
+            library_root=root / "library"
+        )
+
+        self.path = root / "sample.pdf"
+
+    def register(self, bookmark=False):
+        writer = PdfWriter()
+
+        writer.add_blank_page(
+            width=300,
+            height=200,
+        )
+
+        if bookmark:
+            writer.add_outline_item(
+                "원본 목차",
+                0,
+            )
+
+        with self.path.open("wb") as stream:
+            writer.write(stream)
+
+        return self.app.import_local_pdf(
+            self.path
+        )["document_id"]
+
+    def test_bookmark_priority(self):
+        result = self.app.extract_document_text(
+            self.register(True),
+            infer_headings=True,
+        )
+
+        self.assertNotIn(
+            "heading_candidates",
+            result,
+        )
+
+        self.assertEqual(
+            preview_outline(result).sections[0].title,
+            "원본 목차",
+        )
+
+    def test_broken_bookmarks(self):
+        bad = {
+            "sections": [],
+            "issues": ["BOOKMARK_READ_ERROR"],
+        }
+
+        with patch(
+            "PapersWithYou.documents.pdf_text.read_bookmarks",
+            return_value=bad,
+        ):
+            result = self.app.extract_document_text(
+                self.register(),
+                infer_headings=True,
+            )
+
+        self.assertNotIn(
+            "heading_candidates",
+            result,
+        )
+
+        self.assertEqual(
+            result["bookmarks"],
+            bad,
+        )
+
+    def test_manual_priority(self):
+        result = self.app.extract_document_text(
+            self.register(),
+            infer_headings=True,
+        )
+
+        result["heading_candidates"] = guess(
+            "1 Introduction"
+        )
+
+        manual = (
+            Section("m1", "내 목차", 1, 1),
+        )
+
+        self.assertEqual(
+            preview_outline(result, manual).sections,
+            manual,
+        )
+
+        self.assertEqual(
+            preview_outline(result, ()).sections,
+            (),
+        )
+
+    def test_pdf_with_styles(self):
+        try:
+            from reportlab.pdfgen.canvas import Canvas
+
+        except ImportError:
+            self.skipTest(
+                "PDF 평가용 ReportLab을 설치해 주십시오."
+            )
+
+        pdf = Canvas(
+            str(self.path),
+            pagesize=(400, 500),
+        )
+
+        pdf.setFont("Helvetica-Bold", 10)
+        pdf.drawString(20, 450, "1 Custom Model")
+
+        pdf.setFont("Helvetica", 15)
+        pdf.drawString(20, 420, "1.1 Encoder")
+
+        pdf.setFont("Helvetica", 10)
+
+        pdf.drawString(
+            20,
+            380,
+            "This is the main body of our paper about a new model.",
+        )
+
+        pdf.drawString(
+            20,
+            350,
+            "2 Install Python",
+        )
+
+        pdf.save()
+
+        doc_id = self.app.import_local_pdf(
+            self.path
+        )["document_id"]
+
+        plain = self.app.extract_document_text(
+            doc_id
+        )
+
+        result = self.app.extract_document_text(
+            doc_id,
+            infer_headings=True,
+        )
+
+        self.assertNotIn(
+            "heading_candidates",
+            plain,
+        )
+
+        self.assertEqual(
+            plain["pages"],
+            result["pages"],
+        )
+
+        self.assertEqual(
+            PdfOutline.from_extraction(result).sections,
+            (),
+        )
+
+        self.assertEqual(
+            preview_outline(result).sections,
+            (
+                Section(
+                    "guess-1",
+                    "1 Custom Model",
+                    1,
+                    1,
+                ),
+                Section(
+                    "guess-2",
+                    "1.1 Encoder",
+                    1,
+                    1,
+                    "guess-1",
+                ),
+            ),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

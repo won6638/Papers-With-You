@@ -447,6 +447,7 @@ class PapersWithYouApp:
         document_id,
         *,
         include_bookmarks=False,
+        infer_headings=False,
     ):
         """Extract one version without saving the result."""
 
@@ -486,6 +487,7 @@ class PapersWithYouApp:
             root,
             document,
             include_bookmarks=include_bookmarks,
+            infer_headings=infer_headings,
         )
 
         return {

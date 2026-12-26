@@ -10,6 +10,10 @@ import pypdf
 
 from .model import Document
 from .pdf_bookmarks import read_bookmarks
+from .pdf_headings import (
+    propose_headings,
+    styled_text,
+)
 
 def inspect_page_text(text: str) -> list[str]:
     """Detect preliminary text extraction issues."""
@@ -63,6 +67,7 @@ def extract_pdf_content(
     document: Document,
     *,
     include_bookmarks=False,
+    infer_headings=False,
 ) -> dict:
 
     record = document.file
@@ -119,12 +124,31 @@ def extract_pdf_content(
                 "PDF에 페이지가 없습니다."
             )
 
+        bookmarks = None
+
+        if include_bookmarks or infer_headings:
+            bookmarks = read_bookmarks(reader)
+
+        use_rules = (
+            infer_headings
+            and bookmarks is not None
+            and not bookmarks["sections"]
+            and not bookmarks["issues"]
+        )
+
+        styles = []
+
         for number, page in enumerate(
             reader.pages,
             start=1,
         ):
             try:
-                text = page.extract_text() or ""
+                if use_rules:
+                    text, marked = styled_text(page)
+                    styles.append(marked)
+
+                else:
+                    text = page.extract_text() or ""
 
             except Exception as error:
                 raise RuntimeError(
@@ -146,12 +170,20 @@ def extract_pdf_content(
                 ),
             })
 
-            result = {
+        result = {
             "page_count": len(pages),
             "pages": pages,
         }
 
-        if include_bookmarks:
-            result["bookmarks"] = read_bookmarks(reader)
+        if bookmarks is not None:
+            result["bookmarks"] = bookmarks
+
+        if use_rules:
+            result["heading_candidates"] = (
+                propose_headings(
+                    pages,
+                    styles,
+                )
+            )
 
     return result
